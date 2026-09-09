@@ -1,0 +1,56 @@
+{
+ "roster": [
+  {
+   "person": {
+    "id": 101,
+    "fullName": "Nick Kurtz"
+   },
+   "position": {
+    "abbreviation": "1B"
+   },
+   "status": {
+    "code": "D60",
+    "description": "Injured 60-Day"
+   }
+  },
+  {
+   "person": {
+    "id": 102,
+    "fullName": "Lawrence Butler"
+   },
+   "position": {
+    "abbreviation": "RF"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 112,
+    "fullName": "Shea Langeliers"
+   },
+   "position": {
+    "abbreviation": "C"
+   },
+   "status": {
+    "code": "D10",
+    "description": "Injured 10-Day"
+   }
+  },
+  {
+   "person": {
+    "id": 113,
+    "fullName": "Tyler Soderstrom"
+   },
+   "position": {
+    "abbreviation": "LF"
+   },
+   "status": {
+    "code": "D60",
+    "description": "Injured 60-Day"
+   }
+  }
+ ]
+}

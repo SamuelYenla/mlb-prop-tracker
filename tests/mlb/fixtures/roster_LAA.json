@@ -1,0 +1,30 @@
+{
+ "roster": [
+  {
+   "person": {
+    "id": 110,
+    "fullName": "Zach Neto"
+   },
+   "position": {
+    "abbreviation": "SS"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 111,
+    "fullName": "Mike Trout"
+   },
+   "position": {
+    "abbreviation": "CF"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  }
+ ]
+}

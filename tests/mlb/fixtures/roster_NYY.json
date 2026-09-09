@@ -1,0 +1,56 @@
+{
+ "roster": [
+  {
+   "person": {
+    "id": 106,
+    "fullName": "Ben Rice"
+   },
+   "position": {
+    "abbreviation": "1B"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 107,
+    "fullName": "Luis Garc\u00eda Jr."
+   },
+   "position": {
+    "abbreviation": "1B"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 108,
+    "fullName": "Cody Bellinger"
+   },
+   "position": {
+    "abbreviation": "OF"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 109,
+    "fullName": "Aaron Judge"
+   },
+   "position": {
+    "abbreviation": "RF"
+   },
+   "status": {
+    "code": "D60",
+    "description": "Injured 60-Day"
+   }
+  }
+ ]
+}

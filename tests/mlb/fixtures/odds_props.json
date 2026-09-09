@@ -1,0 +1,77 @@
+{
+ "bookmakers": [
+  {
+   "key": "draftkings",
+   "markets": [
+    {
+     "key": "batter_hits",
+     "outcomes": [
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Over",
+       "point": 0.5,
+       "price": -160
+      },
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Under",
+       "point": 0.5,
+       "price": 125
+      },
+      {
+       "description": "Ben Rice",
+       "name": "Over",
+       "point": 0.5,
+       "price": -150
+      },
+      {
+       "description": "Ben Rice",
+       "name": "Under",
+       "point": 0.5,
+       "price": 120
+      }
+     ]
+    },
+    {
+     "key": "batter_hits_runs_rbis",
+     "outcomes": [
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Over",
+       "point": 1.5,
+       "price": -115
+      },
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Under",
+       "point": 1.5,
+       "price": -105
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "fanduel",
+   "markets": [
+    {
+     "key": "batter_hits",
+     "outcomes": [
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Over",
+       "point": 0.5,
+       "price": -165
+      },
+      {
+       "description": "Luis Garcia Jr.",
+       "name": "Under",
+       "point": 0.5,
+       "price": 130
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

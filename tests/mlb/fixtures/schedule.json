@@ -1,0 +1,77 @@
+{
+ "dates": [
+  {
+   "date": "2026-09-01",
+   "games": [
+    {
+     "gamePk": 1,
+     "gameDate": "2026-09-02T00:05:00Z",
+     "status": {
+      "detailedState": "Scheduled"
+     },
+     "venue": {
+      "name": "Globe Life Field"
+     },
+     "teams": {
+      "home": {
+       "team": {
+        "id": 140,
+        "name": "Texas Rangers",
+        "abbreviation": "TEX"
+       },
+       "probablePitcher": {
+        "id": 6001,
+        "fullName": "MacKenzie Gore"
+       }
+      },
+      "away": {
+       "team": {
+        "id": 133,
+        "name": "Athletics",
+        "abbreviation": "ATH"
+       },
+       "probablePitcher": {
+        "id": 6002,
+        "fullName": "J.T. Ginn"
+       }
+      }
+     }
+    },
+    {
+     "gamePk": 2,
+     "gameDate": "2026-09-02T01:38:00Z",
+     "status": {
+      "detailedState": "Scheduled"
+     },
+     "venue": {
+      "name": "Angel Stadium"
+     },
+     "teams": {
+      "home": {
+       "team": {
+        "id": 108,
+        "name": "Los Angeles Angels",
+        "abbreviation": "LAA"
+       },
+       "probablePitcher": {
+        "id": 6003,
+        "fullName": "Grayson Rodriguez"
+       }
+      },
+      "away": {
+       "team": {
+        "id": 147,
+        "name": "New York Yankees",
+        "abbreviation": "NYY"
+       },
+       "probablePitcher": {
+        "id": 6004,
+        "fullName": "Gerrit Cole"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

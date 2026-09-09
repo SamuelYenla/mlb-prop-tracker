@@ -1,0 +1,316 @@
+{
+ "stats": [
+  {
+   "splits": [
+    {
+     "player": {
+      "id": 101,
+      "fullName": "Nick Kurtz"
+     },
+     "team": {
+      "abbreviation": "ATH"
+     },
+     "stat": {
+      "gamesPlayed": 99,
+      "atBats": 352,
+      "runs": 62,
+      "hits": 90,
+      "doubles": 15,
+      "triples": 1,
+      "homeRuns": 21,
+      "rbi": 69,
+      "baseOnBalls": 79,
+      "strikeOuts": 141,
+      "stolenBases": 7,
+      "caughtStealing": 1,
+      "avg": "0.256",
+      "obp": "0.396",
+      "slg": "0.483",
+      "ops": "0.879",
+      "plateAppearances": 440
+     }
+    },
+    {
+     "player": {
+      "id": 102,
+      "fullName": "Lawrence Butler"
+     },
+     "team": {
+      "abbreviation": "ATH"
+     },
+     "stat": {
+      "gamesPlayed": 128,
+      "atBats": 372,
+      "runs": 53,
+      "hits": 85,
+      "doubles": 15,
+      "triples": 1,
+      "homeRuns": 12,
+      "rbi": 43,
+      "baseOnBalls": 30,
+      "strikeOuts": 110,
+      "stolenBases": 10,
+      "caughtStealing": 4,
+      "avg": "0.228",
+      "obp": "0.326",
+      "slg": "0.371",
+      "ops": "0.696",
+      "plateAppearances": 410
+     }
+    },
+    {
+     "player": {
+      "id": 103,
+      "fullName": "Brandon Nimmo"
+     },
+     "team": {
+      "abbreviation": "TEX"
+     },
+     "stat": {
+      "gamesPlayed": 130,
+      "atBats": 497,
+      "runs": 54,
+      "hits": 130,
+      "doubles": 30,
+      "triples": 4,
+      "homeRuns": 14,
+      "rbi": 51,
+      "baseOnBalls": 45,
+      "strikeOuts": 100,
+      "stolenBases": 7,
+      "caughtStealing": 1,
+      "avg": "0.262",
+      "obp": "0.327",
+      "slg": "0.423",
+      "ops": "0.75",
+      "plateAppearances": 550
+     }
+    },
+    {
+     "player": {
+      "id": 104,
+      "fullName": "Ezequiel Dur\u00e1n"
+     },
+     "team": {
+      "abbreviation": "TEX"
+     },
+     "stat": {
+      "gamesPlayed": 127,
+      "atBats": 442,
+      "runs": 58,
+      "hits": 120,
+      "doubles": 26,
+      "triples": 4,
+      "homeRuns": 15,
+      "rbi": 73,
+      "baseOnBalls": 37,
+      "strikeOuts": 119,
+      "stolenBases": 10,
+      "caughtStealing": 3,
+      "avg": "0.271",
+      "obp": "0.331",
+      "slg": "0.45",
+      "ops": "0.781",
+      "plateAppearances": 485
+     }
+    },
+    {
+     "player": {
+      "id": 105,
+      "fullName": "Jake Burger"
+     },
+     "team": {
+      "abbreviation": "TEX"
+     },
+     "stat": {
+      "gamesPlayed": 129,
+      "atBats": 466,
+      "runs": 54,
+      "hits": 110,
+      "doubles": 20,
+      "triples": 0,
+      "homeRuns": 23,
+      "rbi": 76,
+      "baseOnBalls": 40,
+      "strikeOuts": 138,
+      "stolenBases": 3,
+      "caughtStealing": 1,
+      "avg": "0.236",
+      "obp": "0.301",
+      "slg": "0.427",
+      "ops": "0.728",
+      "plateAppearances": 510
+     }
+    },
+    {
+     "player": {
+      "id": 106,
+      "fullName": "Ben Rice"
+     },
+     "team": {
+      "abbreviation": "NYY"
+     },
+     "stat": {
+      "gamesPlayed": 131,
+      "atBats": 488,
+      "runs": 85,
+      "hits": 124,
+      "doubles": 22,
+      "triples": 3,
+      "homeRuns": 35,
+      "rbi": 86,
+      "baseOnBalls": 68,
+      "strikeOuts": 141,
+      "stolenBases": 3,
+      "caughtStealing": 0,
+      "avg": "0.254",
+      "obp": "0.35",
+      "slg": "0.527",
+      "ops": "0.877",
+      "plateAppearances": 565
+     }
+    },
+    {
+     "player": {
+      "id": 107,
+      "fullName": "Luis Garc\u00eda Jr."
+     },
+     "team": {
+      "abbreviation": "NYY"
+     },
+     "stat": {
+      "gamesPlayed": 126,
+      "atBats": 438,
+      "runs": 60,
+      "hits": 126,
+      "doubles": 24,
+      "triples": 5,
+      "homeRuns": 28,
+      "rbi": 88,
+      "baseOnBalls": 23,
+      "strikeOuts": 77,
+      "stolenBases": 5,
+      "caughtStealing": 2,
+      "avg": "0.288",
+      "obp": "0.32",
+      "slg": "0.557",
+      "ops": "0.877",
+      "plateAppearances": 470
+     }
+    },
+    {
+     "player": {
+      "id": 108,
+      "fullName": "Cody Bellinger"
+     },
+     "team": {
+      "abbreviation": "NYY"
+     },
+     "stat": {
+      "gamesPlayed": 109,
+      "atBats": 399,
+      "runs": 56,
+      "hits": 102,
+      "doubles": 22,
+      "triples": 3,
+      "homeRuns": 12,
+      "rbi": 59,
+      "baseOnBalls": 31,
+      "strikeOuts": 80,
+      "stolenBases": 10,
+      "caughtStealing": 6,
+      "avg": "0.256",
+      "obp": "0.343",
+      "slg": "0.416",
+      "ops": "0.759",
+      "plateAppearances": 440
+     }
+    },
+    {
+     "player": {
+      "id": 109,
+      "fullName": "Aaron Judge"
+     },
+     "team": {
+      "abbreviation": "NYY"
+     },
+     "stat": {
+      "gamesPlayed": 59,
+      "atBats": 214,
+      "runs": 43,
+      "hits": 53,
+      "doubles": 10,
+      "triples": 0,
+      "homeRuns": 17,
+      "rbi": 38,
+      "baseOnBalls": 42,
+      "strikeOuts": 72,
+      "stolenBases": 5,
+      "caughtStealing": 3,
+      "avg": "0.248",
+      "obp": "0.375",
+      "slg": "0.533",
+      "ops": "0.908",
+      "plateAppearances": 262
+     }
+    },
+    {
+     "player": {
+      "id": 110,
+      "fullName": "Zach Neto"
+     },
+     "team": {
+      "abbreviation": "LAA"
+     },
+     "stat": {
+      "gamesPlayed": 132,
+      "atBats": 526,
+      "runs": 85,
+      "hits": 124,
+      "doubles": 27,
+      "triples": 4,
+      "homeRuns": 23,
+      "rbi": 65,
+      "baseOnBalls": 54,
+      "strikeOuts": 180,
+      "stolenBases": 18,
+      "caughtStealing": 11,
+      "avg": "0.236",
+      "obp": "0.317",
+      "slg": "0.433",
+      "ops": "0.75",
+      "plateAppearances": 590
+     }
+    },
+    {
+     "player": {
+      "id": 111,
+      "fullName": "Mike Trout"
+     },
+     "team": {
+      "abbreviation": "LAA"
+     },
+     "stat": {
+      "gamesPlayed": 117,
+      "atBats": 423,
+      "runs": 74,
+      "hits": 101,
+      "doubles": 20,
+      "triples": 0,
+      "homeRuns": 20,
+      "rbi": 47,
+      "baseOnBalls": 89,
+      "strikeOuts": 134,
+      "stolenBases": 11,
+      "caughtStealing": 0,
+      "avg": "0.239",
+      "obp": "0.378",
+      "slg": "0.428",
+      "ops": "0.806",
+      "plateAppearances": 520
+     }
+    }
+   ]
+  }
+ ]
+}

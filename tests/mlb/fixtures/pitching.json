@@ -1,0 +1,88 @@
+{
+ "stats": [
+  {
+   "splits": [
+    {
+     "player": {
+      "id": 6001,
+      "fullName": "MacKenzie Gore"
+     },
+     "team": {
+      "abbreviation": "TEX"
+     },
+     "stat": {
+      "era": "4.4",
+      "gamesPlayed": 28,
+      "gamesStarted": 28,
+      "inningsPitched": "149.1",
+      "hits": 135,
+      "baseOnBalls": 56,
+      "strikeOuts": 165,
+      "homeRuns": 18,
+      "whip": "1.28"
+     }
+    },
+    {
+     "player": {
+      "id": 6002,
+      "fullName": "J.T. Ginn"
+     },
+     "team": {
+      "abbreviation": "ATH"
+     },
+     "stat": {
+      "era": "3.71",
+      "gamesPlayed": 27,
+      "gamesStarted": 24,
+      "inningsPitched": "138.1",
+      "hits": 114,
+      "baseOnBalls": 57,
+      "strikeOuts": 121,
+      "homeRuns": 14,
+      "whip": "1.24"
+     }
+    },
+    {
+     "player": {
+      "id": 6003,
+      "fullName": "Grayson Rodriguez"
+     },
+     "team": {
+      "abbreviation": "LAA"
+     },
+     "stat": {
+      "era": "6.03",
+      "gamesPlayed": 14,
+      "gamesStarted": 14,
+      "inningsPitched": "70.0",
+      "hits": 85,
+      "baseOnBalls": 30,
+      "strikeOuts": 65,
+      "homeRuns": 15,
+      "whip": "1.64"
+     }
+    },
+    {
+     "player": {
+      "id": 6004,
+      "fullName": "Gerrit Cole"
+     },
+     "team": {
+      "abbreviation": "NYY"
+     },
+     "stat": {
+      "era": "3.19",
+      "gamesPlayed": 20,
+      "gamesStarted": 20,
+      "inningsPitched": "113.1",
+      "hits": 92,
+      "baseOnBalls": 32,
+      "strikeOuts": 105,
+      "homeRuns": 10,
+      "whip": "1.09"
+     }
+    }
+   ]
+  }
+ ]
+}

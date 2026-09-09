@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Playbook Guy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  {% set prop_icons = {
+    'hits': '⚾', 'hrr': '📊', 'rbi': '⚾', 'hr': '🔥', 'laser': '⚡', 'moonshot': '🌙',
+    'k': '⚾', 'ml': '🏃',
+    'pass_yds': '🏈', 'pass_td': '🏈', 'int': '🛡️', 'rush_yds': '🏃', 'rush_td': '🏃',
+    'rec_yds': '🙌', 'rec': '🙌', 'rec_td': '🙌', 'anytime_td': '🔥',
+    'goals': '⚽', 'assists': '🎯', 'shots': '⚽', 'goalscorer': '🔥',
+    'match_result': '🏆', 'btts': '⚽', 'correct_score': '🎯'
+  } %}
+
+  <!-- ================= HEADER ================= -->
+  <header class="app-header">
+    <div class="brand-row">
+      <h1 class="brand">The Playbook Guy</h1>
+      <p class="tagline">Decision-support for today's slate</p>
+      <p class="subtitle">Decision-support only &mdash; not a guarantee. Outcomes have real variance.</p>
+    </div>
+
+    <nav class="sport-tabs" id="sport-tabs" role="tablist" aria-label="Sport">
+      {% for key, cfg in sports.items() %}
+        {# Real navigation (GET), not pure client-side toggling -- matchup cards need each
+           sport's own live schedule, which only the server can fetch. See webapp.py's
+           index() docstring note on the query-string GET path. #}
+        <a class="sport-tab {{ 'active' if key == fv.sport }}" data-sport="{{ key }}"
+           href="{{ url_for('index') }}?sport={{ key }}&date={{ fv.date }}"
+           role="tab" aria-selected="{{ 'true' if key == fv.sport else 'false' }}">{{ cfg.label }}</a>
+      {% endfor %}
+    </nav>
+
+    <div class="today-strip">
+      <label class="today-date-field">
+        <span class="visually-hidden">Date</span>
+        <select name="date" id="date-input" form="run-form" class="today-date-select" {% if fv.offline %}disabled{% endif %}>
+          {% for d, label in date_options %}
+            <option value="{{ d }}" {% if d == fv.date %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="today-stat">
+        <span class="today-stat-value" id="stat-games">{{ today_info.games if today_info.games is not none else '—' }}</span>
+        <span class="today-stat-label">{{ 'GAME' if today_info.games == 1 else 'GAMES' }}</span>
+      </div>
+      <div class="today-stat">
+        <span class="today-stat-value" id="stat-picks">{{ eligible_count if eligible_count is not none else '—' }}</span>
+        <span class="today-stat-label">{{ 'PICKS SHOWN' if result else 'PICKS' }}</span>
+      </div>
+      <div class="today-status {{ 'ready' if today_info.ready else ('error' if today_info.errored else 'pending') }}">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>{{ 'DATA READY' if today_info.ready else ('RUN FAILED' if today_info.errored else 'BUILDING PLAYBOOK') }}</span>
+      </div>
+    </div>
+
+    <ol class="stage-stepper" aria-label="Playbook progress">
+      <li class="stage {{ 'done' if result else 'active' }}" data-stage="build">
+        <span class="stage-index">1</span><span class="stage-label">Build</span>
+      </li>
+      <li class="stage-connector" aria-hidden="true"></li>
+      <li class="stage {{ 'error' if error else ('done' if result else 'upcoming') }}" data-stage="analyze">
+        <span class="stage-index">2</span><span class="stage-label">Analyze</span>
+      </li>
+      <li class="stage-connector" aria-hidden="true"></li>
+      <li class="stage {{ 'active' if result else '' }}" data-stage="review">
+        <span class="stage-index">3</span><span class="stage-label">Review</span>
+      </li>
+    </ol>
+  </header>
+
+  {% if error %}
+    <div class="banner error">{{ error }}</div>
+  {% endif %}
+  {% if warning %}
+    <div class="banner warning">{{ warning }}</div>
+  {% endif %}
+
+  <div class="layout">
+    <main class="main-col">
+      <form method="post" class="playbook-form" id="run-form">
+        <input type="hidden" name="sport" id="sport-input" value="{{ fv.sport }}">
+
+        {# Collapsed by default once a run has already produced results, so REVIEW gets the
+           primary above-the-fold space instead of the user re-scrolling past the whole
+           builder every time. All fields stay in the DOM either way -- a closed <details>
+           still submits its contents normally, nothing here is disabled or removed. #}
+        <details class="build-stage" id="build-stage" {% if not result %}open{% endif %}>
+          <summary class="build-stage-summary">
+            <span class="build-stage-heading">Build your playbook</span>
+            <span class="build-stage-recap" id="build-stage-recap">Tap to review or edit your selections</span>
+            <span class="build-stage-toggle" id="build-stage-toggle" aria-hidden="true">{{ 'Collapse' if not result else 'Edit' }}</span>
+          </summary>
+
+        <!-- ================= BUILD: PROPS ================= -->
+        <section class="build-section" id="build-props">
+          <h2 class="section-heading">Props</h2>
+          <p class="section-sub">What are you hunting?</p>
+          {% for key, cfg in sports.items() %}
+            <div class="sport-block prop-card-grid" data-sport="{{ key }}" hidden>
+              {% for pkey, label in cfg.prop_choices %}
+                <label class="prop-card">
+                  <input type="checkbox" name="props" value="{{ pkey }}"
+                         {% if pkey in fv.props %}checked{% endif %} {% if key != fv.sport %}disabled{% endif %}>
+                  <span class="prop-card-icon" aria-hidden="true">{{ prop_icons.get(pkey, '▸') }}</span>
+                  <span class="prop-card-label">{{ label }}</span>
+                  <span class="prop-card-check" aria-hidden="true">✓</span>
+                </label>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </section>
+
+        <!-- ================= BUILD: GAMES ================= -->
+        <section class="build-section" id="build-games">
+          <div class="section-heading-row">
+            <div>
+              <h2 class="section-heading">Today's games</h2>
+              <p class="section-sub">Leave none selected to include every team playing</p>
+            </div>
+            <div class="game-bulk-actions">
+              <span class="selection-status-pill all" id="games-selection-status">All games included</span>
+              <button type="button" class="text-btn" id="select-all-games">Select all games</button>
+              <button type="button" class="text-btn" id="clear-all-games">Clear all</button>
+            </div>
+          </div>
+
+          {% if fv.sport == 'soccer' %}
+            <label class="league-select-field sport-block" data-sport="soccer">
+              League
+              <select name="league" id="league-select">
+                {% for lg, lg_label in sports.soccer.leagues %}
+                  <option value="{{ lg }}" {% if lg == fv.league %}selected{% endif %}>{{ lg_label }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          {% endif %}
+
+          {% for key, cfg in sports.items() %}
+            <div class="sport-block" data-sport="{{ key }}" hidden>
+              {% if key == 'soccer' and key == fv.sport %}
+                {% if schedule %}
+                  <div class="matchup-scroll">
+                    <div class="matchup-grid">
+                      {% for g in schedule %}
+                        <div class="matchup-card" data-away="{{ g.away }}" data-home="{{ g.home }}">
+                          <div class="matchup-teams">
+                            <span class="matchup-team">{{ team_names.get(g.away, g.away) }}</span>
+                            <span class="matchup-at">@</span>
+                            <span class="matchup-team">{{ team_names.get(g.home, g.home) }}</span>
+                          </div>
+                          {% if g.venue %}<div class="matchup-venue">{{ g.venue }}</div>{% endif %}
+                          <button type="button" class="matchup-select-btn">Select</button>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% else %}
+                  <p class="empty-note">{{ 'No games scheduled for this league/date.' if schedule is not none else 'Schedule unavailable right now -- pick teams manually below.' }}</p>
+                {% endif %}
+                <details class="team-fallback">
+                  <summary>Or pick teams directly</summary>
+                  {% for lg, lg_teams in cfg.team_choices.items() %}
+                    <div class="league-team-grid team-picker-scroll" data-league="{{ lg }}" {% if lg != fv.league %}hidden{% endif %}>
+                      <div class="team-picker-grid">
+                        {% for abbr, name in lg_teams %}
+                          <label class="team-chip">
+                            <input type="checkbox" name="teams" value="{{ abbr }}"
+                                   {% if abbr in fv.teams %}checked{% endif %} {% if lg != fv.league %}disabled{% endif %}>
+                            <span>{{ name }}</span>
+                          </label>
+                        {% endfor %}
+                      </div>
+                    </div>
+                  {% endfor %}
+                </details>
+              {% elif key != 'soccer' and key == fv.sport %}
+                {% if schedule %}
+                  <div class="matchup-scroll">
+                    <div class="matchup-grid">
+                      {% for g in schedule %}
+                        <div class="matchup-card" data-away="{{ g.away }}" data-home="{{ g.home }}">
+                          <div class="matchup-teams">
+                            <span class="matchup-team">{{ team_names.get(g.away, g.away) }}</span>
+                            <span class="matchup-at">@</span>
+                            <span class="matchup-team">{{ team_names.get(g.home, g.home) }}</span>
+                          </div>
+                          {% if g.venue %}<div class="matchup-venue">{{ g.venue }}</div>{% endif %}
+                          <button type="button" class="matchup-select-btn">Select</button>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% else %}
+                  <p class="empty-note">{{ 'No games scheduled for this date.' if schedule is not none else 'Schedule unavailable right now -- pick teams manually below.' }}</p>
+                {% endif %}
+                <details class="team-fallback">
+                  <summary>Or pick teams directly</summary>
+                  <div class="team-picker-scroll">
+                    <div class="team-picker-grid">
+                      {% for abbr, name in cfg.team_choices %}
+                        <label class="team-chip">
+                          <input type="checkbox" name="teams" value="{{ abbr }}" {% if abbr in fv.teams %}checked{% endif %}>
+                          <span>{{ name }}</span>
+                        </label>
+                      {% endfor %}
+                    </div>
+                  </div>
+                </details>
+              {% else %}
+                {# inactive sport: keep its inputs present-but-disabled so switching sports client-side still works #}
+                {% if key == 'soccer' %}
+                  {% for lg, lg_teams in cfg.team_choices.items() %}
+                    <div class="league-team-grid" data-league="{{ lg }}" hidden>
+                      {% for abbr, name in lg_teams %}
+                        <input type="checkbox" name="teams" value="{{ abbr }}" disabled hidden>
+                      {% endfor %}
+                    </div>
+                  {% endfor %}
+                {% else %}
+                  {% for abbr, name in cfg.team_choices %}
+                    <input type="checkbox" name="teams" value="{{ abbr }}" disabled hidden>
+                  {% endfor %}
+                {% endif %}
+              {% endif %}
+            </div>
+          {% endfor %}
+        </section>
+
+        <!-- ================= BUILD: PLAY STYLE ================= -->
+        <section class="build-section" id="build-style">
+          <h2 class="section-heading">Play style</h2>
+          <p class="section-sub">A visual preset for the existing minimum-score filter &mdash; no scoring change, just a friendlier front end for it</p>
+          <div class="style-card-row" role="radiogroup" aria-label="Play style preset">
+            <button type="button" class="style-card" data-min-score="4">
+              <span class="style-card-title">Conservative</span>
+              <span class="style-card-sub">Strong Play only</span>
+            </button>
+            <button type="button" class="style-card" data-min-score="2">
+              <span class="style-card-title">Balanced</span>
+              <span class="style-card-sub">Score 2+</span>
+            </button>
+            <button type="button" class="style-card" data-min-score="1">
+              <span class="style-card-title">Aggressive</span>
+              <span class="style-card-sub">Every Consider+</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- ================= ADVANCED ================= -->
+        <details class="advanced-panel">
+          <summary>&#9881; Advanced data &amp; scoring</summary>
+          <div class="advanced-body">
+            <div class="field-row">
+              <label>
+                Season
+                <input type="number" name="season" value="{{ fv.season }}" min="2000" max="2100">
+              </label>
+              <label>
+                Min score
+                <input type="number" name="min_score" value="{{ fv.min_score }}" min="1" max="10" id="min-score-input">
+              </label>
+            </div>
+            <div class="status-row">
+              <span class="status-chip {{ 'on' if fv.odds }}"><span class="status-dot" aria-hidden="true"></span>Odds {{ 'enabled' if fv.odds else 'off' }}</span>
+              <span class="status-chip sport-support {{ 'on' if fv.statcast }}" data-sport-support="statcast"><span class="status-dot" aria-hidden="true"></span>Statcast {{ 'enabled' if fv.statcast else 'off' }}</span>
+              <span class="status-chip {{ 'on' if fv.form }}"><span class="status-dot" aria-hidden="true"></span>Recent form {{ 'enabled' if fv.form else 'off' }}</span>
+            </div>
+            <label class="check"><input type="checkbox" name="odds" {% if fv.odds %}checked{% endif %}> Posted lines / edge (Odds API)</label>
+            <label class="check sport-support" data-sport-support="statcast"><input type="checkbox" name="statcast" {% if fv.statcast %}checked{% endif %}> Statcast HR profile (needed for Laser/Moonshot)</label>
+            <label class="check"><input type="checkbox" name="form" {% if fv.form %}checked{% endif %}> Recent form</label>
+            <label class="check"><input type="checkbox" name="parlay_math" {% if fv.parlay_math %}checked{% endif %}> Parlay math</label>
+            <label class="check sport-support" data-sport-support="offline"><input type="checkbox" name="offline" {% if fv.offline %}checked{% endif %}> Offline (fixtures, no network)</label>
+          </div>
+        </details>
+        </details><!-- /build-stage -->
+
+        {# One canonical CTA lives in the sticky summary panel (form="run-form" submits this
+           same form from outside it) -- a second identical button here would just be
+           redundant. This inert one only exists so pressing Enter inside a text/number
+           field (the date/season/min-score inputs above) still submits the form via the
+           browser's native "implicit submission uses the form's first submit button" rule --
+           it is not itself reachable by keyboard or screen reader. #}
+        <button type="submit" class="visually-hidden" aria-hidden="true" tabindex="-1"></button>
+      </form>
+
+      <!-- ================= RESULTS ================= -->
+      {% if result %}
+        <section class="results-section" id="results">
+          {% if games %}
+            <details class="games games-evaluated">
+              <summary>{{ games | length }} game{{ 's' if games | length != 1 }} evaluated this run</summary>
+              <div class="game-grid">
+                {% for g in games %}
+                  <div class="game-card">
+                    <div class="matchup">{{ g.away }} @ {{ g.home }}</div>
+                    <div class="venue">{{ g.venue }}</div>
+                    {% if g.away_sp or g.home_sp %}
+                      <div class="pitchers">{{ g.away_sp or '?' }} vs {{ g.home_sp or '?' }}</div>
+                    {% endif %}
+                    {% if g.h2h is defined %}
+                      <div class="h2h">
+                        <div class="h2h-label">Last meetings</div>
+                        {% if g.h2h %}
+                          <ul class="h2h-list">
+                            {% for m in g.h2h %}
+                              <li><span class="h2h-date">{{ m.date }}</span> {{ m.away }} {{ m.away_score }}&ndash;{{ m.home_score }} {{ m.home }}</li>
+                            {% endfor %}
+                          </ul>
+                        {% else %}
+                          <p class="h2h-empty">No meetings found in the lookback window &mdash; not a bug, these teams simply haven't played each other recently.</p>
+                        {% endif %}
+                      </div>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </div>
+            </details>
+          {% endif %}
+
+          {% if result.min_score_note %}
+            <p class="min-score-note">{{ result.min_score_note }}</p>
+          {% endif %}
+
+          {% if result.categories %}
+            <div class="results-head">
+              <h2 class="section-heading">Today's top signals</h2>
+              <div class="result-tabs" role="tablist" aria-label="Results view">
+                <button type="button" class="result-tab active" data-view="top" role="tab" aria-selected="true">&#128293; Top plays</button>
+                <button type="button" class="result-tab" data-view="all" role="tab" aria-selected="false">All plays</button>
+                <button type="button" class="result-tab" data-view="game" role="tab" aria-selected="false">By game</button>
+              </div>
+            </div>
+
+            <nav class="jump-nav" aria-label="Jump to category">
+              {% for cat in result.categories %}
+                <a class="jump-link" href="#cat-{{ cat.key }}">{{ cat.label }} <span class="jump-count">{{ cat.rows | length }}</span></a>
+              {% endfor %}
+            </nav>
+
+            <div id="view-top" class="results-view">
+              <div class="pick-grid" id="top-plays-grid"></div>
+              <p class="empty-note" id="top-plays-empty" hidden>No Strong Play signals at this filter level yet &mdash; see All Plays, or loosen Play Style.</p>
+            </div>
+
+            <div id="view-game" class="results-view" hidden></div>
+
+            <div id="view-all" class="results-view">
+              {% for cat in result.categories %}
+                <section class="category" id="cat-{{ cat.key }}">
+                  <div class="category-head">
+                    <h2>{{ cat.label }}</h2>
+                    <span class="category-count">{{ cat.rows | length }} pick{{ 's' if cat.rows | length != 1 }}</span>
+                  </div>
+                  <div class="pick-grid">
+                    {% for r in cat.rows %}
+                      <div class="pick-card {{ 'strong' if r.verdict == 'Strong Play' else 'consider' }}"
+                           data-player="{{ r.player }}"
+                           data-team="{{ r.team }}"
+                           data-n="{{ r.n }}"
+                           data-label="{{ cat.label }}"
+                           data-no-threshold="{{ '1' if cat.no_threshold else '' }}"
+                           data-team-only="{{ '1' if cat.team_only else '' }}"
+                           data-verdict="{{ r.verdict }}"
+                           data-score="{{ r.total }}"
+                           data-tier="{{ r.tier if r.tier is defined else '' }}"
+                           data-note="{{ r.note if r.note is defined and r.note else '' }}"
+                           data-p-model="{{ r.p_model if (r.p_model is defined and r.p_model is not none) else '' }}"
+                           data-p-book="{{ r.p_book if (r.p_book is defined and r.p_book is not none) else '' }}"
+                           data-book-line="{{ r.book_line if (r.book_line is defined and r.book_line is not none) else '' }}"
+                           data-edge="{{ r.edge_pts if (r.edge_pts is defined and r.edge_pts is not none) else '' }}"
+                           data-not-devigged="{{ '1' if (r.not_devigged is defined and r.not_devigged) else '' }}"
+                           data-low-sample="{{ '1' if (r.low_sample is defined and r.low_sample) else '' }}"
+                           data-matchup="{{ r.matchup if r.matchup is defined and r.matchup else '' }}"
+                           data-game-time="{{ r.game_time_utc if r.game_time_utc is defined and r.game_time_utc else '' }}"
+                           data-headshot="{{ r.headshot if r.headshot is defined and r.headshot else '' }}"
+                           data-logo="{{ team_logos.get(r.team_abbr, '') if r.team_abbr is defined else '' }}">
+                        <div class="pick-card-head">
+                          <span class="badge {{ 'strong' if r.verdict == 'Strong Play' else 'consider' }}">{{ r.verdict }}</span>
+                          <span class="pick-score" title="Total score">{{ r.total }}</span>
+                          <button type="button" class="add-leg"
+                                  {% if not (r.p_model is defined and r.p_model is not none) %}disabled title="No model probability for this leg"{% else %}title="Add to parlay slip"{% endif %}>
+                            + Slip
+                          </button>
+                        </div>
+                        <div class="pick-name">{% if cat.team_only %}<strong>{{ r.team }}</strong>{% else %}{{ r.team }}: <strong>{{ r.player }}</strong>{% endif %}</div>
+                        <div class="pick-thresh">{% if cat.no_threshold %}{{ cat.label }}{% else %}{{ r.n }}+ {{ cat.label }}{% endif %}</div>
+                        {% if r.p_model is defined and r.p_model is not none %}
+                          <div class="signal-bar" title="Model probability">
+                            <div class="signal-bar-track"><div class="signal-bar-fill" style="width: {{ (r.p_model * 100) | round(0, 'floor') | int }}%"></div></div>
+                            <span class="signal-bar-value">{{ (r.p_model * 100) | round(0, 'floor') | int }}%</span>
+                          </div>
+                        {% endif %}
+                        <div class="pick-stats">
+                          score {{ r.total }}
+                          {%- if r.p_model is defined and r.p_model is not none %} &middot; model {{ (r.p_model * 100) | round(0, 'floor') | int }}%{% endif -%}
+                          {%- if r.book_line is defined and r.book_line is not none %} &middot; book {{ r.book_line }} @ {{ (r.p_book * 100) | round(0, 'floor') | int }}% fair
+                            {%- if r.edge_pts is defined and r.edge_pts is not none %} &middot; edge {{ '%+.1f' | format(r.edge_pts) }} pts{% endif -%}
+                          {% elif r.p_book is defined and r.p_book is not none %}
+                            {%- if r.not_devigged is defined and r.not_devigged %} &middot; book {{ (r.p_book * 100) | round(0, 'floor') | int }}% <span class="not-devigged">(NOT devigged)</span>
+                            {%- else %} &middot; book {{ (r.p_book * 100) | round(0, 'floor') | int }}% fair{% endif -%}
+                            {%- if r.edge_pts is defined and r.edge_pts is not none %} &middot; edge {{ '%+.1f' | format(r.edge_pts) }} pts{% endif -%}
+                          {% endif -%}
+                          {%- if r.low_sample is defined and r.low_sample %} &middot; <span class="low-sample">LOW SAMPLE</span>{% endif -%}
+                        </div>
+                        <button type="button" class="view-analysis-btn">View analysis</button>
+                      </div>
+                    {% endfor %}
+                  </div>
+                </section>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          {% if result.parlay %}
+            <div class="banner parlay">
+              <strong>Parlay math</strong> &mdash; {{ result.parlay.legs }} legs above, treated as independent:<br>
+              joint model probability = {{ '%.2f' | format(result.parlay.joint_pct) }}% &rarr;
+              fair odds about +{{ '{:,.0f}'.format(result.parlay.fair_american) }}<br>
+              Each leg is ~55&ndash;70% on its own; multiplied 10+ deep that is a lottery ticket regardless of pick quality.
+              Same-game legs are also correlated (they win and lose together), which this simple product ignores.
+            </div>
+          {% endif %}
+
+          {% if result.blocked %}
+            <section class="blocked">
+              <h2>Not in Lineup / Blocked (injury gate)</h2>
+              <ul>
+                {% for b in result.blocked %}
+                  <li><strong>{{ b.team }}</strong>: {{ b.player }} &mdash; {{ b.reason }}</li>
+                {% endfor %}
+              </ul>
+            </section>
+          {% endif %}
+
+          {% if not result.categories %}
+            <p class="empty-note">No Consider/Strong Play picks at this filter level.</p>
+          {% endif %}
+        </section>
+      {% endif %}
+    </main>
+
+    <!-- ================= STICKY SUMMARY (desktop right rail / mobile bottom bar) ================= -->
+    <aside class="summary-panel" id="summary-panel" aria-label="Your playbook">
+      <div class="summary-head">Your playbook</div>
+      <div class="summary-counts">
+        <div class="summary-count"><span id="summary-props">0</span><label>props</label></div>
+        <div class="summary-count"><span id="summary-games">0</span><label>games</label></div>
+        <div class="summary-count" title="{{ 'Known only after analyzing -- injury gate and minimum-sample filters run as part of the analysis itself.' if not result }}">
+          <span id="summary-players">&mdash;</span><label>{{ 'eligible' if result else 'after analyze' }}</label>
+        </div>
+      </div>
+      <button type="submit" form="run-form" class="analyze-cta" id="analyze-cta-summary">
+        <span class="cta-label">Analyze slate</span>
+        <span class="cta-arrow" aria-hidden="true">&rarr;</span>
+      </button>
+      <p class="cta-hint" id="cta-hint" hidden>Select at least one prop to analyze.</p>
+    </aside>
+  </div>
+
+  <!-- ================= RESULT DETAIL DRAWER ================= -->
+  <div class="detail-drawer-backdrop" id="detail-backdrop" hidden></div>
+  <div class="detail-drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden>
+    <button type="button" class="detail-close" id="detail-close" aria-label="Close analysis">&times;</button>
+    <div class="detail-badge" id="detail-badge"></div>
+    <h2 id="detail-title" class="detail-title"></h2>
+    <p class="detail-sub" id="detail-sub"></p>
+
+    <div class="detail-section">
+      <h3>Why it qualified</h3>
+      <ul class="detail-list" id="detail-why"></ul>
+    </div>
+
+    <div class="detail-section">
+      <h3>Data</h3>
+      <dl class="detail-data" id="detail-data"></dl>
+    </div>
+
+    <div class="detail-section" id="detail-risk-section" hidden>
+      <h3>Risk notes</h3>
+      <ul class="detail-list risk" id="detail-risk"></ul>
+    </div>
+
+    <p class="detail-disclaimer">Decision-support only &mdash; not a guarantee. Outcomes have real variance.</p>
+  </div>
+
+  <div id="parlay-slip" class="parlay-slip" hidden>
+    <div class="slip-header">
+      <span id="slip-title">0 leg parlay</span>
+      <span id="slip-odds">+0</span>
+      <button type="button" id="slip-toggle" aria-label="Collapse/expand legs">&and;</button>
+    </div>
+    <div id="slip-warning" class="slip-warning" hidden></div>
+    <div id="slip-legs" class="slip-legs"></div>
+    <div class="slip-footer">
+      <div class="slip-math">joint model probability = <span id="slip-joint">0%</span></div>
+      <p class="slip-disclaimer">
+        Fair odds from this tool's own model, not a sportsbook quote. Multiplying legs together
+        compounds variance fast &mdash; treat this as a lottery ticket, not an expectation. Same-game
+        legs are correlated in ways this simple product ignores.
+      </p>
+      <button type="button" id="slip-clear">Clear slip</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var SUPPORTS = {
+        {% for key, cfg in sports.items() %}"{{ key }}": {statcast: {{ 'true' if cfg.supports_statcast else 'false' }}, offline: {{ 'true' if cfg.supports_offline else 'false' }}}{{ ',' if not loop.last }}{% endfor %}
+      };
+      var input = document.getElementById('sport-input');
+      var tabs = document.querySelectorAll('.sport-tab');
+      var leagueSelect = document.getElementById('league-select');
+      var dateInput = document.getElementById('date-input');
+
+      // The sport tabs are real <a> navigation now (see the template comment above them) --
+      // matchup cards need each sport's own live schedule, which only a server round-trip
+      // can fetch honestly. This function still runs ONCE on load to correctly show/hide the
+      // PROPS section's per-sport blocks, which (unlike games) are cheap enough to pre-render
+      // for every sport at once and toggle client-side, same as before this redesign.
+      function applyLeague(league) {
+        document.querySelectorAll('.league-team-grid').forEach(function (el) {
+          var active = el.dataset.league === league;
+          el.hidden = !active;
+          el.querySelectorAll('input').forEach(function (inp) { inp.disabled = !active; });
+        });
+      }
+      function applySport(sport) {
+        input.value = sport;
+        document.querySelectorAll('.sport-block').forEach(function (el) {
+          var active = el.dataset.sport === sport;
+          el.hidden = !active;
+          el.querySelectorAll('input, select').forEach(function (inp) { inp.disabled = !active; });
+        });
+        if (sport === 'soccer' && leagueSelect) {
+          applyLeague(leagueSelect.value);
+        }
+        var support = SUPPORTS[sport] || {};
+        document.querySelectorAll('.sport-support').forEach(function (el) {
+          var key = el.dataset.sportSupport;
+          var ok = !!support[key];
+          el.hidden = !ok;
+          var inp = el.querySelector('input');
+          if (inp && !ok) inp.checked = false;
+        });
+        updateSummary();
+      }
+      if (leagueSelect) {
+        // Changing league needs a real navigation too -- the matchup cards are fetched
+        // server-side for exactly one league (fv.league). applyLeague still runs first so the
+        // fallback team-picker (pre-rendered for all 14 leagues, like before this redesign)
+        // updates instantly even though the page is about to reload anyway.
+        leagueSelect.addEventListener('change', function () {
+          applyLeague(leagueSelect.value);
+          var d = dateInput ? dateInput.value : '{{ fv.date }}';
+          window.location.href = '{{ url_for("index") }}?sport=soccer&date=' + encodeURIComponent(d) + '&league=' + encodeURIComponent(leagueSelect.value);
+        });
+      }
+      applySport(input.value);
+
+      // Keep the sport-tab links' date param in sync with the live date field so switching
+      // sport after changing the date doesn't silently jump back to the page-load date.
+      if (dateInput) {
+        document.querySelectorAll('.sport-tab').forEach(function (a) {
+          a.addEventListener('click', function () {
+            try {
+              var url = new URL(a.href, window.location.href);
+              url.searchParams.set('date', dateInput.value);
+              a.href = url.toString();
+            } catch (e) { /* malformed URL -- fall back to the server-rendered href as-is */ }
+          });
+        });
+
+        // Picking a date needs a real navigation too, same reasoning as the league select --
+        // the BUILD stage's matchup cards are fetched server-side for exactly one date, so a
+        // client-side-only change would leave them showing the WRONG day's games until
+        // Analyze is clicked. Preserves the current sport (and league, if soccer).
+        dateInput.addEventListener('change', function () {
+          var url = '{{ url_for("index") }}?sport=' + encodeURIComponent(input.value) + '&date=' + encodeURIComponent(dateInput.value);
+          if (input.value === 'soccer' && leagueSelect) {
+            url += '&league=' + encodeURIComponent(leagueSelect.value);
+          }
+          window.location.href = url;
+        });
+      }
+
+      // ---------------- matchup card -> team checkbox wiring ----------------
+      function teamCheckbox(abbr) {
+        return document.querySelector('.sport-block:not([hidden]) input[name="teams"][value="' + CSS.escape(abbr) + '"]:not([disabled])')
+            || document.querySelector('input[name="teams"][value="' + CSS.escape(abbr) + '"]:not([disabled])');
+      }
+      document.querySelectorAll('.matchup-card').forEach(function (card) {
+        function isSelected() {
+          var a = teamCheckbox(card.dataset.away), h = teamCheckbox(card.dataset.home);
+          return !!(a && a.checked) || !!(h && h.checked);
+        }
+        function sync() {
+          card.classList.toggle('selected', isSelected());
+          var btn = card.querySelector('.matchup-select-btn');
+          if (btn) btn.textContent = isSelected() ? 'Selected' : 'Select';
+        }
+        function toggle() {
+          var away = teamCheckbox(card.dataset.away), home = teamCheckbox(card.dataset.home);
+          var next = !isSelected();
+          if (away) away.checked = next;
+          if (home) home.checked = next;
+          sync();
+          updateSummary();
+        }
+        card.addEventListener('click', function (e) {
+          if (e.target.closest('.matchup-select-btn')) { toggle(); return; }
+          toggle();
+        });
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('role', 'button');
+        card.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+        });
+        sync();
+      });
+      document.getElementById('select-all-games') && document.getElementById('select-all-games').addEventListener('click', function () {
+        document.querySelectorAll('.sport-block:not([hidden]) .matchup-card, .matchup-card').forEach(function (card) {
+          if (card.offsetParent === null) return; // skip hidden sport blocks
+          var away = teamCheckbox(card.dataset.away), home = teamCheckbox(card.dataset.home);
+          if (away) away.checked = true;
+          if (home) home.checked = true;
+          card.classList.add('selected');
+          var btn = card.querySelector('.matchup-select-btn'); if (btn) btn.textContent = 'Selected';
+        });
+        updateSummary();
+      });
+      document.getElementById('clear-all-games') && document.getElementById('clear-all-games').addEventListener('click', function () {
+        document.querySelectorAll('input[name="teams"]').forEach(function (inp) { inp.checked = false; });
+        document.querySelectorAll('.matchup-card').forEach(function (card) {
+          card.classList.remove('selected');
+          var btn = card.querySelector('.matchup-select-btn'); if (btn) btn.textContent = 'Select';
+        });
+        updateSummary();
+      });
+      document.querySelectorAll('input[name="teams"]').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          document.querySelectorAll('.matchup-card').forEach(function (card) {
+            var btn = card.querySelector('.matchup-select-btn');
+            var away = teamCheckbox(card.dataset.away), home = teamCheckbox(card.dataset.home);
+            var sel = !!(away && away.checked) || !!(home && home.checked);
+            card.classList.toggle('selected', sel);
+            if (btn) btn.textContent = sel ? 'Selected' : 'Select';
+          });
+          updateSummary();
+        });
+      });
+
+      // ---------------- prop cards ----------------
+      document.querySelectorAll('.prop-card').forEach(function (card) {
+        var cb = card.querySelector('input');
+        function sync() { card.classList.toggle('selected', cb.checked); }
+        cb.addEventListener('change', function () { sync(); updateSummary(); });
+        sync();
+      });
+
+      // ---------------- play style -> min_score ----------------
+      var minScoreInput = document.getElementById('min-score-input');
+      var styleCards = document.querySelectorAll('.style-card');
+      function syncStyleFromMinScore() {
+        var v = parseInt(minScoreInput.value, 10);
+        styleCards.forEach(function (btn) {
+          btn.classList.toggle('active', parseInt(btn.dataset.minScore, 10) === v);
+        });
+      }
+      styleCards.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          minScoreInput.value = btn.dataset.minScore;
+          syncStyleFromMinScore();
+        });
+      });
+      minScoreInput.addEventListener('input', syncStyleFromMinScore);
+      syncStyleFromMinScore();
+
+      // ---------------- live summary ----------------
+      function updateSummary() {
+        var activeBlock = function (sel) {
+          var visible = [];
+          document.querySelectorAll(sel).forEach(function (el) {
+            if (!el.disabled && el.offsetParent !== null) visible.push(el);
+          });
+          return visible;
+        };
+        // Teams checked via a matchup card live inside the (collapsed-by-default) "Or pick
+        // teams directly" <details> fallback -- offsetParent is null while it's collapsed
+        // even though the checkbox is validly checked and will be posted. `disabled` alone
+        // (not visibility) is what actually distinguishes "this sport" from "other sports"
+        // for team inputs, so count by that instead of reusing activeBlock's visible-only rule.
+        var notDisabledChecked = function (sel) {
+          var out = [];
+          document.querySelectorAll(sel).forEach(function (el) { if (!el.disabled) out.push(el); });
+          return out;
+        };
+        var propCount = activeBlock('input[name="props"]:checked').length;
+        var gameTeams = notDisabledChecked('input[name="teams"]:checked').length;
+        var gameLabel = gameTeams > 0 ? Math.ceil(gameTeams / 2) + '+' : 'All';
+        document.getElementById('summary-props').textContent = propCount;
+        document.getElementById('summary-games').textContent = gameLabel;
+        var statusPill = document.getElementById('games-selection-status');
+        if (statusPill) {
+          var picked = Math.ceil(gameTeams / 2);
+          statusPill.textContent = gameTeams > 0 ? (picked + (picked === 1 ? ' game selected' : ' games selected')) : 'All games included';
+          statusPill.classList.toggle('all', gameTeams === 0);
+        }
+        var btnSummary = document.getElementById('analyze-cta-summary');
+        var hint = document.getElementById('cta-hint');
+        var disabled = propCount === 0;
+        if (btnSummary) btnSummary.disabled = disabled;
+        if (hint) hint.hidden = !disabled;
+
+        var recap = document.getElementById('build-stage-recap');
+        if (recap) {
+          recap.textContent = propCount === 0
+            ? 'No props selected yet'
+            : propCount + (propCount === 1 ? ' prop' : ' props') + ' · '
+              + (gameTeams > 0 ? gameLabel + ' games selected' : 'all games included');
+        }
+      }
+      updateSummary();
+
+      // Keep the collapse/expand label honest about what clicking it will do next.
+      var buildStage = document.getElementById('build-stage');
+      var buildToggle = document.getElementById('build-stage-toggle');
+      if (buildStage && buildToggle) {
+        buildStage.addEventListener('toggle', function () {
+          buildToggle.textContent = buildStage.open ? 'Collapse' : 'Edit';
+        });
+      }
+
+      // ---------------- submit loading state ----------------
+      var form = document.getElementById('run-form');
+      form.addEventListener('submit', function () {
+        [document.getElementById('analyze-cta-summary')].forEach(function (b) {
+          if (!b) return;
+          b.disabled = true;
+          b.classList.add('loading');
+          b.querySelector('.cta-label').textContent = 'Analyzing your slate…';
+        });
+        document.querySelectorAll('.stage').forEach(function (s) { s.classList.remove('active', 'pulse'); });
+        var analyzeStage = document.querySelector('.stage[data-stage="analyze"]');
+        if (analyzeStage) analyzeStage.classList.add('active', 'pulse');
+      });
+
+      {% if result %}document.getElementById('summary-players').textContent = '{{ eligible_count if eligible_count is not none else "—" }}';{% endif %}
+    })();
+  </script>
+
+  {% if result and result.categories %}
+  <script>
+    (function () {
+      // ---------------- result tabs: Top Plays / All Plays / By Game ----------------
+      // Regroups the SAME server-rendered pick-cards -- no new data, no re-fetch.
+      var allCards = Array.prototype.slice.call(document.querySelectorAll('#view-all .pick-card'));
+      var topGrid = document.getElementById('top-plays-grid');
+      var topEmpty = document.getElementById('top-plays-empty');
+      var strongCards = allCards.filter(function (c) { return c.dataset.verdict === 'Strong Play'; });
+      if (strongCards.length) {
+        strongCards.sort(function (a, b) { return parseFloat(b.dataset.score) - parseFloat(a.dataset.score); });
+        strongCards.forEach(function (c) { topGrid.appendChild(c.cloneNode(true)); });
+      } else {
+        topEmpty.hidden = false;
+      }
+
+      var byGameView = document.getElementById('view-game');
+      var byGame = {};
+      allCards.forEach(function (c) {
+        var key = c.dataset.matchup || 'Other';
+        (byGame[key] = byGame[key] || []).push(c);
+      });
+      Object.keys(byGame).sort().forEach(function (matchup) {
+        var section = document.createElement('section');
+        section.className = 'category';
+        var head = document.createElement('div');
+        head.className = 'category-head';
+        var h2 = document.createElement('h2');
+        h2.textContent = matchup;
+        var count = document.createElement('span');
+        count.className = 'category-count';
+        count.textContent = byGame[matchup].length + ' pick' + (byGame[matchup].length !== 1 ? 's' : '');
+        head.append(h2, count);
+        var grid = document.createElement('div');
+        grid.className = 'pick-grid';
+        byGame[matchup].forEach(function (c) { grid.appendChild(c.cloneNode(true)); });
+        section.append(head, grid);
+        byGameView.appendChild(section);
+      });
+
+      var tabs = document.querySelectorAll('.result-tab');
+      var views = { top: document.getElementById('view-top'), all: document.getElementById('view-all'), game: byGameView };
+      var jumpNav = document.querySelector('.jump-nav');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) { t.classList.toggle('active', t === tab); t.setAttribute('aria-selected', t === tab ? 'true' : 'false'); });
+          Object.keys(views).forEach(function (key) { if (views[key]) views[key].hidden = key !== tab.dataset.view; });
+          if (jumpNav) jumpNav.hidden = tab.dataset.view !== 'all';
+        });
+      });
+      if (jumpNav) jumpNav.hidden = true; // starts on "Top plays"
+
+      // ---------------- detail drawer ----------------
+      var backdrop = document.getElementById('detail-backdrop');
+      var drawer = document.getElementById('detail-drawer');
+      function fmtPct(v) { return v === '' || v === undefined ? null : Math.round(parseFloat(v) * 100) + '%'; }
+      function openDrawer(card) {
+        document.getElementById('detail-badge').textContent = card.dataset.verdict;
+        document.getElementById('detail-badge').className = 'detail-badge ' + (card.dataset.verdict === 'Strong Play' ? 'strong' : 'consider');
+        var nameEl = card.querySelector('.pick-name');
+        document.getElementById('detail-title').textContent = nameEl ? nameEl.textContent.trim() : card.dataset.player;
+        var threshEl = card.querySelector('.pick-thresh');
+        document.getElementById('detail-sub').textContent = (threshEl ? threshEl.textContent.trim() : '') + (card.dataset.matchup ? ' · ' + card.dataset.matchup : '');
+
+        var why = document.getElementById('detail-why');
+        why.innerHTML = '';
+        var whyItems = [];
+        if (card.dataset.tier) whyItems.push('Rate tier: ' + card.dataset.tier);
+        whyItems.push('Total score ' + card.dataset.score + ' (' + card.dataset.verdict + ')');
+        if (card.dataset.pModel) whyItems.push('Model probability: ' + fmtPct(card.dataset.pModel));
+        if (card.dataset.edge) whyItems.push('Edge vs. book: ' + (parseFloat(card.dataset.edge) > 0 ? '+' : '') + card.dataset.edge + ' pts');
+        whyItems.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; why.appendChild(li); });
+
+        var dataEl = document.getElementById('detail-data');
+        dataEl.innerHTML = '';
+        function addRow(label, value) {
+          if (value === null || value === undefined || value === '') return;
+          var dt = document.createElement('dt'); dt.textContent = label;
+          var dd = document.createElement('dd'); dd.textContent = value;
+          dataEl.append(dt, dd);
+        }
+        addRow('Matchup', card.dataset.matchup);
+        addRow('Note', card.dataset.note);
+        addRow('Book line', card.dataset.bookLine);
+        addRow('Book fair price', fmtPct(card.dataset.pBook));
+
+        var riskSection = document.getElementById('detail-risk-section');
+        var risk = document.getElementById('detail-risk');
+        risk.innerHTML = '';
+        var risks = [];
+        if (card.dataset.lowSample === '1') risks.push('LOW SAMPLE -- based on a small number of games/at-bats.');
+        if (card.dataset.notDevigged === '1') risks.push('Book price shown is NOT devigged -- it still contains the sportsbook\'s margin, not a fair price.');
+        riskSection.hidden = risks.length === 0;
+        risks.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; risk.appendChild(li); });
+
+        backdrop.hidden = false;
+        drawer.hidden = false;
+        document.getElementById('detail-close').focus();
+      }
+      function closeDrawer() { backdrop.hidden = true; drawer.hidden = true; }
+      document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.view-analysis-btn');
+        if (btn) { openDrawer(btn.closest('.pick-card')); }
+      });
+      backdrop.addEventListener('click', closeDrawer);
+      document.getElementById('detail-close').addEventListener('click', closeDrawer);
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
+    })();
+  </script>
+  {% endif %}
+
+  <script>
+  (function () {
+    var slip = document.getElementById('parlay-slip');
+    var legsEl = document.getElementById('slip-legs');
+    var titleEl = document.getElementById('slip-title');
+    var oddsEl = document.getElementById('slip-odds');
+    var jointEl = document.getElementById('slip-joint');
+    var warnEl = document.getElementById('slip-warning');
+    var legs = [];
+
+    function probToAmerican(p) {
+      if (!p || p <= 0 || p >= 1) return null;
+      return p < 0.5 ? Math.round(100 * (1 - p) / p) : -Math.round(100 * p / (1 - p));
+    }
+    function fmtOdds(n) {
+      if (n === null) return '—';
+      var s = Math.abs(n).toLocaleString();
+      return (n > 0 ? '+' : '-') + s;
+    }
+    function fmtTime(iso) {
+      if (!iso) return '';
+      try {
+        return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      } catch (e) { return ''; }
+    }
+
+    function buildLegCard(leg) {
+      var card = document.createElement('div');
+      card.className = 'slip-leg';
+
+      var photoWrap = document.createElement('div');
+      photoWrap.className = 'slip-leg-photo';
+      if (leg.headshot) {
+        var img = document.createElement('img');
+        img.src = leg.headshot;
+        img.alt = '';
+        img.onerror = function () { photoWrap.hidden = true; };
+        photoWrap.appendChild(img);
+      } else {
+        photoWrap.hidden = true;
+      }
+
+      var info = document.createElement('div');
+      info.className = 'slip-leg-info';
+
+      var nameRow = document.createElement('div');
+      nameRow.className = 'slip-leg-name';
+      nameRow.append(leg.player + ' ');
+      if (leg.logo) {
+        var logo = document.createElement('img');
+        logo.className = 'slip-team-logo';
+        logo.src = leg.logo;
+        logo.alt = leg.team || '';
+        logo.onerror = function () { logo.hidden = true; };
+        nameRow.appendChild(logo);
+      }
+
+      var propRow = document.createElement('div');
+      propRow.className = 'slip-leg-prop';
+      propRow.textContent = leg.noThreshold ? leg.label : (leg.n + '+ ' + leg.label);
+
+      var matchupRow = document.createElement('div');
+      matchupRow.className = 'slip-leg-matchup';
+      matchupRow.textContent = [leg.matchup, leg.time].filter(Boolean).join(' · ');
+
+      info.append(nameRow, propRow, matchupRow);
+
+      var oddsEl2 = document.createElement('div');
+      oddsEl2.className = 'slip-leg-odds';
+      oddsEl2.textContent = fmtOdds(probToAmerican(leg.pModel));
+
+      var removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'slip-leg-remove';
+      removeBtn.dataset.key = leg.key;
+      removeBtn.setAttribute('aria-label', 'Remove leg');
+      removeBtn.textContent = '×';
+
+      card.append(photoWrap, info, oddsEl2, removeBtn);
+      return card;
+    }
+
+    function render() {
+      if (legs.length === 0) { slip.hidden = true; return; }
+      slip.hidden = false;
+      titleEl.textContent = legs.length + (legs.length === 1 ? ' leg parlay' : ' leg parlay');
+
+      var joint = 1;
+      var matchupCounts = {};
+      legs.forEach(function (l) { matchupCounts[l.matchup] = (matchupCounts[l.matchup] || 0) + 1; });
+      legs.forEach(function (l) { joint *= l.pModel; });
+
+      legsEl.replaceChildren.apply(legsEl, legs.map(buildLegCard));
+      oddsEl.textContent = fmtOdds(probToAmerican(joint));
+      jointEl.textContent = (joint * 100).toFixed(joint < 0.001 ? 4 : 2) + '%';
+
+      var sameGame = legs.some(function (l) { return l.matchup && matchupCounts[l.matchup] > 1; });
+      var mixedTierBeyond3 = legs.length > 3 && legs.some(function (l) { return l.verdict !== 'Strong Play'; });
+      if (mixedTierBeyond3) {
+        warnEl.hidden = false;
+        warnEl.textContent = 'Beyond 3 legs, only Strong Play (score 4+) picks are recommended for a parlay — at least one leg here is Consider-tier.';
+      } else if (sameGame) {
+        warnEl.hidden = false;
+        warnEl.textContent = 'Two or more legs share the same game — their outcomes are correlated, which this joint-probability math ignores.';
+      } else {
+        warnEl.hidden = true;
+      }
+    }
+
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('.add-leg');
+      if (!btn) return;
+      var row = btn.closest('.pick-card');
+      var pModel = parseFloat(row.dataset.pModel);
+      if (!pModel) return;
+      var key = row.dataset.player + '|' + row.dataset.label + '|' + row.dataset.n;
+      if (legs.some(function (l) { return l.key === key; })) return;
+      legs.push({
+        key: key, player: row.dataset.player, team: row.dataset.team, n: row.dataset.n,
+        label: row.dataset.label, noThreshold: !!row.dataset.noThreshold, verdict: row.dataset.verdict, pModel: pModel,
+        matchup: row.dataset.matchup, time: fmtTime(row.dataset.gameTime),
+        headshot: row.dataset.headshot, logo: row.dataset.logo
+      });
+      render();
+    });
+
+    legsEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('.slip-leg-remove');
+      if (!btn) return;
+      legs = legs.filter(function (l) { return l.key !== btn.dataset.key; });
+      render();
+    });
+
+    document.getElementById('slip-clear').addEventListener('click', function () {
+      legs = [];
+      render();
+    });
+    document.getElementById('slip-toggle').addEventListener('click', function () {
+      legsEl.hidden = !legsEl.hidden;
+    });
+  })();
+  </script>
+</body>
+</html>

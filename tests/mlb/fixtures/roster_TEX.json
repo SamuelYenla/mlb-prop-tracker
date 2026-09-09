@@ -1,0 +1,43 @@
+{
+ "roster": [
+  {
+   "person": {
+    "id": 103,
+    "fullName": "Brandon Nimmo"
+   },
+   "position": {
+    "abbreviation": "LF"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 104,
+    "fullName": "Ezequiel Dur\u00e1n"
+   },
+   "position": {
+    "abbreviation": "SS"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  },
+  {
+   "person": {
+    "id": 105,
+    "fullName": "Jake Burger"
+   },
+   "position": {
+    "abbreviation": "1B"
+   },
+   "status": {
+    "code": "A",
+    "description": "Active"
+   }
+  }
+ ]
+}

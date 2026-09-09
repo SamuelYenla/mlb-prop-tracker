@@ -1,0 +1,486 @@
+# MLB Prop Tracker — project instructions for Claude Code
+
+This repo is a multi-sport decision-support tool for player-prop research.
+**MLB** is fully built (Hits, Hits+Runs+RBI, RBI, Home Run, Laser, Moonshot, pitcher
+Strikeouts). **NFL** and **CFB** are live under `sports/nfl/` and `sports/cfb/` (Passing/
+Rushing/Receiving Yards, Passing/Rushing/Receiving TDs, Interceptions, Anytime TD) with real
+caveats below — read them before trusting an NFL or CFB pick the way you'd trust an MLB one.
+CFB in particular has a rougher injury-data situation than NFL (different vendor, prose-based
+classification) and much higher season-to-season roster turnover than NFL — see its
+limitations section. **Moneyline** (`ml`) is a fourth prop available in MLB/NFL/CFB — a
+team-level game-winner pick, structurally different from every other prop (see the Moneyline
+section below: no player, no injury gate, a real but simple win-probability model).
+**Soccer** is live under `sports/soccer/` — a "Soccer HUB" spanning 14 leagues (EPL, La Liga,
+Ligue 1, Serie A, Bundesliga, MLS, Liga MX, English Championship, Leagues Cup, Champions
+League, Brazil Serie A, Argentina Primera División, Portugal Primeira Liga, Turkey Super Lig)
+via a `--league` flag, with its own goal-expectancy model powering Goals/Assists/Shots on
+Target/Anytime Goalscorer plus three genuinely new team-level props (Match Result, Both Teams
+to Score, Correct Score) — see the Soccer HUB section below before trusting a pick, especially
+around Leagues Cup's missing odds coverage and goalscorer's un-devigged book price. None of
+this is a guarantee of anything; outcomes have real variance. Present picks as a structured
+starting point for the user's own judgment.
+
+## Architecture
+- `common/` — sport-agnostic: Poisson math (`poisson.py`), continuous/Normal math for
+  yardage-style props (`normal_model.py`), the tier→verdict combiner (`scoring.py`), vig
+  removal / consensus odds math (`odds_math.py`), player-name normalization (`names.py`),
+  the injury gate (`injury_gate.py`), and Open-Meteo weather (`weather.py`, takes a venue
+  dict — not a sport-specific team table).
+- `sports/<sport>/` — everything sport-specific: team codes/venues, live data-source
+  wrappers, tier cutoffs, matchup-factor functions, and `checklist.py` (the
+  Bundle/evaluate/build_report/print_report pipeline). Each sport package exposes
+  `PROP_LABEL`, `add_args(parser)`, `finalize_args(args)`, `evaluate`, `build_report`,
+  `print_report` — that's the interface `run_checklist.py`/`webapp.py`/`check_setup.py`
+  dispatch against via `--sport`.
+- `sports/mlb/`, `sports/nfl/`, `sports/cfb/`, and `sports/soccer/` all exist. Web UI
+  (`webapp.py`) has a sport selector (tabs, not a dropdown) that reads a `SPORTS` registry
+  dict — adding a sport normally means adding an entry there plus one `sports/<sport>/`
+  package with `templates/index.html` needing no changes (it already loops the registry
+  generically). **Soccer is the one exception**: it's parameterized by an extra `league`
+  dimension (14 leagues, one `sports/soccer/` package, not 14 packages) that no other sport
+  has, so `sports/soccer/teams.py`'s `norm_team`/`team_display`/`espn_id` all take a `league`
+  argument, `sports/soccer/espn_api.py`'s and `odds.py`'s functions are all league-scoped,
+  `webapp.py`'s `team_choices` for soccer is `{league: [(abbr, name), ...]}` instead of a flat
+  list, and `templates/index.html` needed a genuinely new second selector level (a `<select>`
+  inside the soccer sport-block, plus an `applyLeague()` JS function layered under
+  `applySport()`) — see the Soccer HUB section below for the full list of real divergences.
+
+## Start here
+- Primary entry point: `python run_checklist.py --sport mlb` (`--sport` defaults to `mlb`;
+  see `/prop-checklist`). NFL: `python run_checklist.py --sport nfl --props pass_yds rush_yds
+  rec_yds anytime_td --odds`. CFB: `python run_checklist.py --sport cfb --teams ALA AUB
+  --props pass_yds rush_yds rec_yds anytime_td --odds`. Moneyline (MLB/NFL/CFB):
+  `python run_checklist.py --sport mlb --props ml --odds`. Soccer (needs `--league`, defaults
+  to `epl`): `python run_checklist.py --sport soccer --league la_liga --teams VAL BAR --props
+  goals assists shots goalscorer match_result btts correct_score --odds`. Web UI:
+  `python webapp.py`. Workbook builders live in `build/` (MLB-only, self-contained, untouched
+  by the multi-sport refactor).
+- Setup: `python3 -m pip install -r requirements.txt` (plain `pip` isn't always on PATH),
+  copy `.env.example` → `.env` (Odds API key). LibreOffice optional.
+- Tests: `python -m unittest discover -s tests -t . -p 'test_*.py' -v` — run them after
+  touching anything in `common/` or `sports/`. (`-t .` matters: without it, `tests/common/`
+  collides with the top-level `common/` package under bare discovery.)
+- Offline smoke test (no network): `python run_checklist.py --offline --props hits hrr hr laser moonshot k --odds --statcast --form`
+
+## Output format (user's standing preference — always)
+Group by stat category, one line per recommended player:
+```
+**Hits + Runs + RBI**
+Athletics: Nick Kurtz 2+ Hits + Runs + RBI
+**Hits**
+Yankees: Ben Rice 1+ Hits
+```
+Use full team names (Athletics, Yankees), the `N+` threshold, and the category name. Only Consider /
+Strong Play picks. List injury-gate blocks separately with the reason. Never output Laser/Moonshot
+without Statcast data (the script won't). Say plainly which optional pulls were skipped.
+
+## Hard rules (each one is a bug that actually happened)
+1. **Every player is individually verified against current IL data before appearing anywhere.**
+   `common.injury_gate.InjuryGate`, fed by MLB's two sources via `sports.mlb.injuries.build_gate`
+   (FanGraphs RosterResource + MLB API roster status). Do not bypass it, do not add a player it
+   blocked, do not reason from season stats that a player "looks healthy." Kurtz, Langeliers,
+   Soderstrom, Wood, Stowers, Pages, and Judge were all recommended while on the IL before this
+   gate existed. NFL's gate (`sports.nfl.injuries.build_gate`) has only ONE confirmed source
+   (ESPN) — treat NFL picks with more caution than MLB's until a second source exists. If an
+   NFL team's roster pull fails mid-run, that team is excluded entirely (not passed through
+   ungated) — see the NFL limitations section below. CFB's gate (`sports.cfb.injuries.build_gate`)
+   also has only ONE confirmed source, but a DIFFERENT vendor than NFL's: ESPN has no usable
+   CFB injury data at all (verified live — see the CFB limitations section), so CFB uses
+   RotoWire's free injury news feed instead, classified via keyword matching over prose
+   headlines rather than ESPN's clean status enum. Treat CFB picks with even more caution than
+   NFL's single-source ones. Because RotoWire's feed isn't team-scoped (one fetch covers every
+   team), a fetch failure excludes ALL requested CFB teams for that run, not just one.
+   Soccer's gate (`sports.soccer.injuries.build_gate`) also has only ONE confirmed source
+   (RotoWire, same vendor as CFB — ESPN has no usable soccer injury data either, verified
+   live), but with an extra real wrinkle: one RotoWire fetch spans every league the feed
+   covers, not just the 14 in this build's Soccer HUB, and league-scoping happens by
+   filtering INSIDE `InjuryGate` (via its `norm_team` callable), not by pre-filtering the
+   rows handed to it — a real bug found live during this build: pre-filtering by league
+   first made a perfectly healthy fetch (real data exists, just not for that ONE league's
+   teams at that exact moment — a common, unremarkable state) look identical to a total
+   source failure, incorrectly hard-raising a run for a league with zero current injuries.
+   See the Soccer HUB section below.
+   **Moneyline (`ml`) and soccer's three match-level props (`match_result`, `btts`,
+   `correct_score`) are the deliberate exceptions to this rule** — they're team/match
+   outcomes, not individual player recommendations, so there's no player to verify against
+   IL/injury data in the first place. See the Moneyline and Soccer HUB sections below.
+2. **Never hand-transcribe stats.** Pull from the MLB Stats API (or `pandas.read_html` on
+   Baseball-Reference as fallback). Manual transcription dropped columns and mangled accented names.
+3. **Normalize team codes through `sports.mlb.teams.norm_team`** (WSH/WSN, SD/SDP, TB/TBR, KC/KCR,
+   CWS/CHW, SF/SFG, AZ/ARI). Mismatches silently dropped players from games twice.
+4. **Normalize player names through `common.names.norm_name`** for any lookup (accents, Jr./Sr.).
+5. **Never hardcode cell letters copied from another workbook builder.** Column counts differ per
+   tracker; a copied `$L` once pointed a Verdict formula at itself.
+6. If the injury gate has no data from any configured source, the run raises. Report that; don't improvise.
+7. Statcast Laser/Moonshot shares with fewer than 8 HR are marked LOW SAMPLE — say so.
+
+## NFL — known limitations (real, not fabricated; recorded 2026-09-03 build)
+- **Single injury source.** See hard rule 1. No second free NFL injury source is confirmed yet.
+- **Tier cutoffs are provisional.** `sports/nfl/core.py`'s per-game-rate tiers are well-known
+  order-of-magnitude benchmarks, NOT calibrated against a real pulled leaderboard the way MLB's
+  are — the 2026 season hadn't started as of this build (scoreboard showed Preseason; Week 1
+  kicks off 2026-09-10), so there was no current-season leaderboard to calibrate against. Season
+  stats default to 2025 (`NFL_SEASON` env var) until 2026 games accumulate. Recalibrate once they do.
+- **Matchup/recent-form factors are real, as of the 2026-09-07 build** — sourced from
+  `sports/nfl/nflverse.py`, which aggregates nflverse's raw play-by-play
+  (`github.com/nflverse/nflverse-data`, "pbp" release) into per-defense and per-player EPA.
+  Two real things worth knowing before trusting it: (1) nflverse's OWN pre-aggregated
+  `player_stats` release is stale, capped at the 2024 season (confirmed live) — this module
+  deliberately re-aggregates raw play-by-play instead of depending on that convenience file;
+  (2) the join from nflverse's GSIS-id-keyed data to this codebase's ESPN-id-keyed `player_id`
+  goes through nflverse's own `players.csv` `espn_id` column, cross-checked live against a
+  real ESPN roster pull (exact match, 99.4% coverage among players active 2024+) rather than
+  fuzzy name matching. `opponent_vuln`/`recent_form_factor` bucket a z-score against that
+  season's OWN observed defense-EPA-allowed standard deviation (self-calibrating, computed
+  live each run — not a hardcoded number) into -1/0/+1; both still return 0 whenever nflverse
+  has no data for the resolved season (e.g. before Week 1) or a specific player/team, same
+  "never fabricate" fallback as before, just now reachable only when genuinely no data
+  exists. `--form` now actually does something for NFL: it gates `recent_form_factor`
+  specifically (matching MLB's own `if log else 0` precedent) — `opponent_vuln` is always on
+  once real data exists, independent of `--form`. `anytime_td` has no single EPA category (it
+  sums rush_td+rec_td) — resolved by position instead (QB/RB → rushing, WR/TE → receiving), a
+  deliberate simplification documented in `core.py`, not hidden complexity.
+- **Yardage-prop variance is assumed, not measured.** `ASSUMED_YARDAGE_CV = 0.40` in
+  `sports/nfl/core.py` stands in for real game-to-game standard deviation (which needs ESPN's
+  gamelog endpoint, not yet wired). Documented there; don't tune it without also wiring real data.
+- **ESPN's hidden API wants a plain default `User-Agent`.** Unlike MLB's official API and
+  FanGraphs/Savant (which want a descriptive one), a custom UA on `sports/nfl/espn_api.py`'s
+  session gets a 403. Verified live during this build — don't "fix" this back to a descriptive UA.
+- **No `--offline` mode.** NFL has no fixtures yet; `finalize_args` raises a clear error instead of
+  silently doing something else if `--offline` is passed.
+- **No weather.** Not in NFL v1's requested scope. `common/weather.py`'s venue-dict design means
+  adding an NFL venue table later doesn't require touching `common/` again.
+
+## CFB — known limitations (real, not fabricated; recorded 2026-09-03 build)
+- **Single injury source, and it's not ESPN.** Verified live: both ESPN's roster-embedded
+  `injuries[]` field and its dedicated core-API injuries endpoint came back completely empty
+  across every major program tested (Alabama, Auburn, Notre Dame, Michigan, Georgia, plus a
+  wider sample) — the one non-empty hit found was a stale record from 2022, not current data.
+  ESPN simply doesn't maintain a structured CFB injury feed the way it does for NFL (no league
+  mandate). The real source is RotoWire's free CFB injury news feed
+  (`sports/cfb/injuries.py`, `rotowire.com/cfootball/news.php?view=injuries`) — free, current,
+  permitted by robots.txt, but prose, not a structured enum. `_BLOCKING_PHRASES` there is
+  keyword matching over free-form journalism text, not exact status codes — expect to revisit
+  it if RotoWire's phrasing drifts, and don't assume it catches every real case a human editor
+  would recognize.
+- **Much higher season-to-season roster turnover than NFL.** Verified live: pulling the
+  CURRENT roster and pairing it with PRIOR-season (2025) stats for a real matchup (Alabama vs.
+  East Carolina) produced zero picks, because Alabama's actual 2025 statistical leaders had
+  left the current roster entirely (draft/portal/graduation) and the players who replaced them
+  had thin or no 2025 usage. This is real and structural, not a bug: college rosters churn far
+  more than NFL's year to year. The pipeline correctly produces nothing rather than fabricate
+  a pick from a backup's small sample — an empty result for a specific matchup is not
+  necessarily wrong. Verified separately that the pipeline DOES produce real picks when a
+  genuine returning producer is on the current roster (Miami's Darian Mensah, 331 pass yds/g
+  in 2025, correctly scored Elite against Stanford). Once 2026 games accumulate and `--season
+  2026` becomes viable, this problem shrinks on its own — see the tier-cutoff note below.
+- **Tier cutoffs are provisional, and untested against ANY current-season sample** (worse than
+  NFL's situation, where at least the prior-season fallback was directly usable). `sports/cfb/core.py`'s
+  per-game-rate tiers are well-known order-of-magnitude CFB benchmarks (college skill players
+  post bigger per-game numbers than NFL players against a much less even schedule), scaled up
+  from NFL's own provisional cutoffs, not calibrated against a real pulled leaderboard. Season
+  stats default to 2025 (`CFB_SEASON` env var) until 2026 games accumulate. Recalibrate once
+  they do, and revisit the roster-turnover caveat above at the same time.
+- **Matchup/recent-form factors are stubbed at 0 (neutral), on purpose** — same reasoning as
+  NFL's: no real opponent-defense or per-game-log data is wired in. `--form` prints a warning
+  and does nothing for CFB. Do not invent matchup adjustments manually to compensate.
+- **Games-played comes from the team's own schedule, not a stats field.** CFB's season-stats
+  endpoint has no `GP` label the way NFL's does (verified live). `sports/cfb/espn_api.py`'s
+  `games_played_so_far(team, season)` counts completed games from that team's season-specific
+  schedule instead — real, verifiable data, not a fabricated rate. It's season-aware on
+  purpose: pairing one season's games-played with a different season's stat totals would
+  silently produce a meaningless rate.
+- **FBS scope only (138 teams), and the team list needed real live debugging to build
+  correctly.** `sports/cfb/teams.py`'s docstring has the details: the plain `/teams` endpoint
+  ignores every division filter tried and always returns ~500 teams across every division;
+  `/standings?group=80` is the one that actually filters to FBS, and even that silently drops
+  Sun Belt's 14 teams (they sit one level deeper, under East/West divisions) unless
+  `?group=37` is pulled and merged in separately. If this table is ever regenerated, redo both
+  pulls, not just the first.
+- **ESPN's hidden API wants a plain default `User-Agent`** — same finding as NFL's, verified
+  again independently for the `college-football` endpoints. Don't "fix" this to a descriptive UA.
+- **No `--offline` mode, no weather** — same reasoning and same design accommodation as NFL's
+  (see NFL's limitations above); `common/weather.py`'s venue-dict design still means adding a
+  CFB venue table later needs no changes to `common/`.
+
+## Soccer HUB (real, not fabricated; recorded 2026-09-04 build)
+14 leagues via `--league` (`sports/soccer/leagues.py`'s `LEAGUES` registry): epl, la_liga,
+ligue_1, serie_a, bundesliga, mls, liga_mx, championship, leagues_cup, champions_league,
+brazil_serie_a, argentina_primera, portugal_primeira, turkey_super_lig. ONE `sports/soccer/`
+package, not 14 — every `teams.py`/`espn_api.py`/`odds.py` function is `league`-scoped.
+
+**`ml` (Moneyline) is a pure alias of `match_result`, added 2026-09-07 by explicit user
+choice** (offered as a fork: alias vs. a genuinely new strictly-2-way "Draw No Bet"-style
+market — user chose the alias). Same 3-way Home/Draw/Away entries from the same goal-
+expectancy model, computed once and appended to `out["match_result"]` and/or `out["ml"]`
+depending on which key(s) were requested (`sports/soccer/checklist.py`'s
+`evaluate_match_props`) — no separate model, no separate tier function, `ml` exists only so
+`--props ml` works the same way it does for MLB/NFL/CFB. Unlike those three sports' `ml`
+(strictly 2-way, no draw — a real, different market), soccer's already includes the draw by
+default; if a genuine 2-way soccer market is wanted later, it needs new modeling, not a
+rename of this one.
+
+**Two real bugs found and fixed 2026-09-08, plus a genuine scoring gap closed.** A user
+report ("Strong Play never shows up for Soccer") led to three findings, in order:
+
+1. **Strong Play was mathematically UNREACHABLE for every soccer prop.** Every scoring call
+   was `scoring.score(tier, 0)` or `scoring.score(tier, form)` where `form` is permanently
+   stubbed at 0 — `TIER_SCORE` tops out at 2 (Elite), but `verdict()` needs a total of 4+ for
+   "Strong Play." `edge_pts` (the devigged model-vs-book gap, already computed for every
+   prop's display/parlay-math) was never fed into the scored total. Fixed by adding
+   `core.edge_factor(edge_pts, trusted)` as a second real factor (`sports/soccer/checklist.py`'s
+   `evaluate_offense`/`evaluate_match_props` now resolve odds/edge BEFORE calling
+   `scoring.score`, not after). The ±3 "real edge" threshold reuses this project's own
+   established convention (README: "edge = model P(over) − vig-free book P(over) ... Treat
+   < +3 as noise"), not a new number.
+2. **A large edge alone still isn't enough, and forcing it would be dangerous.** Investigating
+   the fix surfaced that a large edge only escalates to ±2 (needed to actually reach the 4+
+   threshold) once `TRUSTED_SAMPLE_GAMES`/`TRUSTED_SAMPLE_STARTS` (8, matching the same
+   "~25% of season" proportion NFL's `MIN_G`/CFB's `MIN_G`/MLB's `MIN_G_HITTER` already use)
+   worth of real season data exists for both sides. Verified live: 3-4 games into the EPL
+   season, this model showed a +40pt "edge" against real Chelsea/Hull City odds — a gap far
+   more likely explained by the model having only 3 games of data than by real value against
+   a book pricing in squad quality/history the model has no access to. Grading that up to
+   Strong-Play-enabling status would manufacture false confidence from thin-sample noise —
+   presented to the user as an explicit choice; they chose the games-played gate over
+   enabling it immediately or leaving it capped indefinitely. Early in a season, soccer picks
+   stay honestly capped at Consider, same as before this fix — only once real games
+   accumulate does Strong Play become reachable, and only via a real, large, trusted edge.
+3. **A separate, real model bug**, found while investigating #2: `team_strengths` divided by
+   `games_played` with no floor, so a team with a real but small-sample shutout (0 goals
+   scored/allowed through just 3 games — confirmed live: 3 of 20 EPL teams had 0 scored, 1
+   had 0 allowed at the time) collapsed that side of `expected_goals` to EXACTLY 0.0 (0 ×
+   anything = 0), producing absurd predictions (an 80.6% win probability for Hull City driven
+   by "Chelsea's expected goals are precisely zero"). Fixed with Bayesian/Laplace shrinkage —
+   a standard, real technique for exactly this problem, not invented for this project —
+   blending `SHRINKAGE_GAMES` (4, matching NFL's `MIN_G`/CFB's `MIN_G`) of league-average
+   performance into the rate before dividing, so small samples regress toward the mean
+   instead of collapsing to an impossible extreme. Verified live: the same Chelsea/Hull case
+   moved from home_exp=0.0/away_win_prob=80.6% to a sane home_exp=1.12/away_win_prob=48.0%.
+
+**Methodology — a shared goal-expectancy model, not invented for this project.** An
+independent-Poisson attack/defense model (lineage traced to Maher 1982, a standard
+introductory football-analytics technique): each team's attack strength = its goals-for/game
+÷ league-average goals-for/game, defense strength = its goals-against/game ÷ league-average
+goals-against/game; expected goals in a match = league-average goals/game × attack strength ×
+opponent's defense strength; each team's goal count is then an independent Poisson variable
+with that expected value. ONE model (`sports/soccer/core.py`'s `goal_grid`) feeds Match Result
+(3-way: home/draw/away), Both Teams to Score, and Correct Score. Goals/Assists/Shots on
+Target/Anytime Goalscorer are ordinary per-player Poisson N+/Yes-No props, same pattern as
+every other sport, using ESPN's `STRT` (starts) field as the games-played denominator — a
+documented proxy, not exact (it's starts, not total appearances including sub apps).
+**Documented simplifications** (same honesty pattern as CFB's borrowed Pythagorean exponent /
+NFL's `ASSUMED_YARDAGE_CV`): no home/away split in the league-average goals figure (one flat
+number feeds both teams, not separate home-average/away-average), and no Dixon-Coles low-score
+correlation correction. Both are real follow-up work, not fabricated, not a per-run decision.
+
+**Goalscorer is NOT devigged, on purpose.** The Odds API's `player_goal_scorer_anytime` market
+has no paired "No" price (verified live: every outcome named "Yes", zero "No") — a one-sided
+field market (many players, each independently priced; not mutually exclusive, since multiple
+players can score in the same match), so it can't be devigged the standard 2-way way, and
+summing every player's implied probability to normalize to 1 would be mathematically wrong.
+`sports/soccer/odds.py`'s `NO_DEVIG_MARKETS = {"goalscorer"}` routes it through raw
+`american_to_implied` instead — conservative and honest (still contains the book's margin,
+understates true edge rather than fabricating a fair price with no basis). Every place this
+renders, it's explicitly labeled "NOT devigged" (CLI's `print_report`, web UI's pick-stats
+line) — never present its book% as if it were a fair price.
+
+**Correct Score has no fixed outcome set** (16-59 scorelines per book, verified live) — each
+book prices a different number of scorelines, so `common.odds_math.consensus_multiway` (built
+for a small fixed set like 3-way match result) doesn't fit. `sports/soccer/checklist.py`
+devigs ONE representative book (whichever prices the most scorelines) via `fair_probs` rather
+than fabricating a consensus across books with different offerings. Scoreline outcome names
+from the Odds API are parsed into normalized `(home_goals, away_goals)` int tuples at parse
+time (`sports/soccer/odds.py`'s `_parse_scoreline_name`), not left as opaque name strings —
+those names use the Odds API's OWN team-name spelling (not guaranteed to match this app's
+`team_display()`), so position-based goal-count parsing sidesteps name-matching entirely.
+**Display order matters here**: every other prop's matchup label reads away-first ("Barcelona
+@ Valencia", this app's convention throughout), but a correct-score scoreline is always
+written in universal home-away order ("0-3" = home 0, away 3) — pairing those two conventions
+reads backwards (verified live). `evaluate_match_props`'s correct_score entries use their own
+home-first `"{home} vs {away}"` label instead of the shared away-first `matchup` string so the
+line agrees with itself, without changing the scoreline's own universal digit order.
+
+**Team abbreviations are NOT globally unique across the 14 leagues** — 75 real collisions
+found live (e.g. "MON" is a different actual club in Ligue 1 vs Serie A), which is why
+`norm_team`/`team_display`/`espn_id`/logo lookups all take a `league` argument and why
+`webapp.py`'s `soccer_logo_map(league)` is rebuilt per selected league rather than being one
+global abbr-keyed dict like every other sport's.
+
+**Two separate team-name alias tables, for two separate real mismatches** — don't conflate
+them: `sports/soccer/teams.py`'s `ODDS_API_ALIASES` (43+ entries across 11 of 13 odds-covered
+leagues) fixes The Odds API's own event team-name spelling vs. ESPN's; `ROTOWIRE_ALIASES` (a
+handful so far, e.g. `("mls", "Los Angeles Galaxy"): "LA"` — RotoWire spells out what ESPN's
+`location` already abbreviates) fixes RotoWire's injury-feed spelling, a completely different,
+independently-verified set of mismatches. `_normalize()` (accent-stripping, `&`→`and`,
+club-suffix-token removal) is tried as an automatic fallback before either alias table is
+needed, but abbreviation expansions like "Los Angeles" vs "LA" need an explicit alias — expand
+these tables as real mismatches are found, don't guess ahead of verifying one live.
+
+**A real bug in `_clean()`, not just naming**: RotoWire's page encodes accented team names as
+HTML entities in its raw markup (`&ouml;` for "ö", confirmed live: "Mönchengladbach" appeared
+literally as "M&ouml;nchengladbach"). `sports/soccer/injuries.py`'s `_clean()` now calls
+`html.unescape()` — without it, every accented team name would silently fail to match no
+matter how complete the alias tables are.
+
+**Leagues Cup has no Odds API coverage at all** (not in their soccer sports list — verified
+live) — `sports/soccer/odds.py`'s `get_events` returns `[]` for it rather than raising; it
+still gets full ESPN-sourced coverage (schedule/roster/stats/injury gate), it just never has
+`--odds` data. `check_setup.py --sport soccer --league leagues_cup` reports this as `SKIP`,
+not `FAIL` — a documented gap, not a crash.
+
+**Tier cutoffs are provisional**, calibrated against the model's OWN computed baseline output
+(two exactly league-average teams produce a ~37%/26%/37% home/draw/away split and ~53% BTTS —
+computed and verified live, not guessed), not against a real pulled leaderboard the way MLB's
+are — same "provisional, revisit once real data accumulates" honesty as every other sport's
+first-build cutoffs. Season stats default to 2025 (`SOCCER_SEASON` env var, the 2025-26 season
+labeled by its start year, matching ESPN's own convention).
+
+**Matchup/recent-form factors are stubbed at 0 (neutral), on purpose** — `--form` prints a
+warning and does nothing, same reasoning as NFL/CFB. **No `--offline` mode, no weather** — same
+design accommodation as NFL/CFB.
+
+## Moneyline (real, not fabricated; recorded 2026-09-03 build)
+A team-level game-winner pick, available as `ml` in all three sports' `--props`. It doesn't
+fit the per-player pipeline every other prop uses — no roster loop, no `RELEVANT_POSITIONS`,
+no `TIER_FN`/threshold-search, no injury gate (there's no player to verify). Each sport's
+`checklist.py` has its own `evaluate_moneyline(b, game, out, teams_filter)`, called once per
+game, that builds one entry per team.
+
+**Methodology** — two well-established sabermetric formulas, both Bill James, not invented
+for this project (see `common/team_rating.py`'s module docstring for the full citation):
+- **Pythagorean expectation**: `win% = scored^k / (scored^k + allowed^k)` from each team's
+  season-to-date scoring differential. `k` is `PYTHAGOREAN_EXPONENT` in each sport's
+  `core.py` — MLB uses **1.83** (a commonly-cited refinement of James' original exponent-2
+  version), NFL uses **2.37** (the commonly-cited Football Outsiders figure), CFB **borrows
+  NFL's 2.37** since no equivalently well-established CFB-specific exponent exists — this is
+  explicitly flagged as unverified-for-CFB, same honesty pattern as `ASSUMED_YARDAGE_CV`.
+- **log5**: converts the two teams' independent win expectations into a head-to-head win
+  probability. Symmetric (`log5(a,b) + log5(b,a) == 1`, tested).
+- **No home-field-advantage adjustment.** Real and well documented in general, but without a
+  verified sport-specific magnitude to cite (rather than a number pulled from memory), adding
+  one would be exactly the fabrication hard rule 2 forbids. Stubbed at 0 in the same
+  `scoring.score(tier, 0)` call every other stubbed factor uses — real follow-up work, not
+  fabricated, not a per-run decision.
+- `ml_tier(win_prob)` buckets the resulting probability into the same 5-tier vocabulary
+  every prop uses (Elite ≥70%, Strong ≥60%, Above Average ≥53%, Average ≥45%, Modest below).
+  The underdog side of a game will usually land in Average/Modest and get filtered by the
+  verdict threshold — correct, not a bug.
+
+**Data sources** — one new standings/record pull per sport, all live-verified:
+`sports/mlb/mlb_api.get_standings(season)` (MLB Stats API), `sports/nfl/espn_api.get_standings()`
+and `sports/cfb/espn_api.get_standings()` (ESPN). CFB's reuses the same two-call
+`?group=80` + `?group=37` merge `teams.py` needs (see the CFB limitations section) and needed
+a real bug fix during this build: its `stats` list repeats the same field names once per
+split (Overall/Home/Away/vs Division/...) back to back — a naive `{name: value for ...}` dict
+comprehension silently keeps the LAST split (usually all zeros) instead of the real
+season-to-date Overall numbers. `parse_standings` takes the FIRST occurrence of each name
+instead. Also found live: MLB's standings endpoint returns Arizona's nickname as "D-backs",
+not "Diamondbacks" — added as a `sports/mlb/teams.py` alias (same bug class as hard rule 3).
+
+**Odds**: the-odds-api.com's standard `h2h` market, same key across all three sports
+(`sport/odds.py`'s `MARKETS["ml"] = "h2h"`, in a new `TEAM_MARKETS` set). Its outcomes are
+shaped differently from every other market this tool parses — `outcomes[].name` is the TEAM
+name itself, no `description`/`point`/yes-no label at all — so `parse_event_props` has a
+genuinely separate branch for it, bucketing by `norm_team(o["name"])` into two paired entries
+(one per team, each from that team's own win/lose perspective) so
+`common.odds_math.consensus_yesno` devigs it exactly like a Yes/No market.
+
+**Sample maturity is wildly different across sports right now** — MLB's standings reflect a
+real ~130-game season (e.g. a team at 83-56 verified live); NFL and CFB are running on a
+handful of games (NFL: 0-3; CFB: 0-1 for teams that haven't played yet this season, which
+`pythagorean_win_pct` treats as a neutral 0.5 rather than crashing — verified live that this
+produces large, mostly-meaningless model-vs-book edges for CFB teams with 0 games played, not
+a bug, just no signal yet). Treat NFL/CFB moneyline edges as noise until more games
+accumulate, same framing as their player-prop tiers. Also worth knowing: this model is
+**season-level team strength only** — it does not adjust for that day's starting
+pitcher/lineup, which matters enormously for MLB specifically; a large edge_pts on an MLB
+moneyline pick may just mean the model doesn't know who's pitching, not that the market is
+wrong.
+
+## Head-to-head (real, not fabricated; recorded 2026-09-08 build)
+"Last meetings" trend data, all four sports, inspired by a competitor site's H2H cards.
+Display-only context attached to each evaluated game's header (`game_headers[i]["h2h"]`) —
+**not fed into scoring/tier/verdict**, a deliberate scope decision (see below), and not shown
+in the web UI's pre-run BUILD-stage matchup cards (only after a run, alongside the existing
+"games evaluated" list).
+
+**Real, sport-specific lookback caps — not "fetch until 5 is found."** How often two
+specific teams actually play each other varies enormously by sport, verified live before
+building anything: MLB and Soccer (same-league opponents) always have a recent 5, so a
+modest lookback suffices. NFL and CFB do NOT — verified live: Seahawks vs Jets (non-division)
+needed to reach back to **2012** for 5 meetings; Alabama vs Oregon (non-conference) needed
+**2001**. Presenting either as a "recent trend" would be misleading, not useful. Each sport's
+`get_head_to_head(team_a, team_b, ..., limit=5, lookback_years=N)` therefore caps its
+lookback (`sports/mlb/mlb_api.py`: 3 years; `sports/soccer/espn_api.py`: 4 years;
+`sports/nfl/espn_api.py` and `sports/cfb/espn_api.py`: 6 years) and returns **fewer than 5
+(even zero) when that's what's real**, rather than reaching further back to force a count —
+confirmed live for both a real division-rival pair (5 found, recent) and a real non-division
+pair (correctly returns fewer, not padded with decade-old games).
+
+**A real, undocumented MLB Stats API bug found live while building this**: the `/schedule`
+endpoint's `startDate`/`endDate` range silently returns FEWER, OLDER results the WIDER the
+span gets — reproduced with a cache-free direct request: a 2023-2026 span topped out at
+2024-07-28, while the SAME endpoint queried one calendar year at a time returned complete,
+correct results through the real current date every time. `mlb_api.get_head_to_head` queries
+one season at a time for exactly this reason — never pass a multi-year `startDate`/`endDate`
+range to this endpoint again without re-verifying this behavior first.
+
+**Not fed into scoring, on purpose.** Whether H2H should influence a verdict is a real,
+separate question — the same kind of "is this signal trustworthy enough to affect Strong
+Play" investigation already done for soccer's `edge_factor` (see the Soccer HUB section's
+2026-09-08 entry), not something to bundle into this build without doing that analysis
+first. If wired in later, do the same live-reliability check before trusting it.
+
+**Data sources**: MLB uses the official Stats API's `teamId`+`opponentId`+date-range filter
+on the same `/schedule` endpoint used elsewhere (real final scores included directly, no
+second endpoint). NFL/CFB/Soccer fetch one team's own `.../teams/{espn_id}/schedule?season=N`
+per season (no server-side opponent filter on this endpoint, unlike MLB's) and filter
+client-side for the opponent, season by season, stopping early once `limit` meetings are
+found. Soccer's version is `league`-scoped like every other function in that module and uses
+raw ESPN abbreviations directly (no `norm_team` call), matching `parse_schedule`'s existing
+convention there — this module's alias-reconciliation problems are all cross-source
+(Odds API/RotoWire vs ESPN), not ESPN-internal.
+
+## Watchlist
+"Dinger Tuesday" 18: Kyle Schwarber, Pete Crow-Armstrong, Pete Alonso, Ben Rice, Yordan Alvarez,
+Mike Trout, Manny Machado, Junior Caminero, Hunter Goodman, Francisco Lindor, Rafael Devers,
+Munetaka Murakami, Juan Soto, CJ Abrams, Cal Raleigh, Willson Contreras, Jeremy Peña, Trea Turner.
+When the user says "run Dinger Tuesday" / "the 18", run `/prop-checklist` for all teams playing and
+filter output to these names (plus report any of them blocked by the gate).
+
+## Parlay construction (learned 9/1/2026: 11 of 13 legs hit, parlay still lost)
+- Never put a Total Score = 1 leg into a multi-leg bet. Use `--min-score 2` for any parlay leg,
+  `--min-score 4` (Strong Play only) for anything beyond 3 legs. The two legs that failed on 9/1
+  were the two lowest-scored on the board; the tool ranked them last and they were still parlayed.
+- Always run `--parlay-math` before recommending a multi-leg structure and show the joint
+  probability. 13 legs at 60-70% each is ~0.5% joint -- a lottery ticket no matter how good the picks.
+- With `--odds`, prefer legs with positive edge as singles or 2-3 leg parlays over long SGP+ chains.
+
+## Calibration constants (don't retune ad hoc)
+MLB tier cutoffs and matchup factors live in `sports/mlb/core.py` (league-average ERA 4.16 with a
+±0.35 margin for pitcher vulnerability, etc.). Poisson threshold confidence (0.55) is in
+`common/poisson.py` and applies to every sport's count-shaped props. Each sport's
+`PYTHAGOREAN_EXPONENT` (moneyline's win% formula — MLB 1.83, NFL 2.37, CFB borrows NFL's) lives
+in that sport's own `core.py`. Soccer's tier cutoffs (goals/assists/shots rates, plus
+match_result/btts/correct_score probability tiers) live in `sports/soccer/core.py`, calibrated
+against the goal-expectancy model's own baseline output — see the Soccer HUB section. NFL's
+`opponent_vuln`/`recent_form_factor` z-score threshold (`_Z_THRESHOLD = 0.5`, half a standard
+deviation) lives in `sports/nfl/core.py`, verified live against the full 2025 season's
+observed defense-EPA-allowed spread (pass-defense std ~0.121, rush-defense std ~0.063) — the
+threshold itself is a fixed 0.5, but the std it's measured against is computed live each run
+from `sports/nfl/nflverse.py`, not hardcoded. Soccer's `SHRINKAGE_GAMES = 4` (small-sample
+regression-to-the-mean for `team_strengths`) and `TRUSTED_SAMPLE_GAMES`/`TRUSTED_SAMPLE_STARTS
+= 8` (the games-played floor gating whether `edge_factor` can escalate to Strong-Play-enabling
+magnitude) live in `sports/soccer/core.py` — both proportionally match NFL's `MIN_G=4`/CFB's
+`MIN_G=3`/MLB's `MIN_G_HITTER=40` (~25% of a season), not new arbitrary numbers — see the
+Soccer HUB section's 2026-09-08 entry for the live findings that drove them. Head-to-head's
+per-sport `lookback_years` (MLB 3, Soccer 4, NFL/CFB 6) live in each sport's own
+`get_head_to_head` — see the Head-to-head section for the live research (2012/2001 lookback
+tests) that set NFL/CFB's cap specifically. Change any of these deliberately, with a note,
+not per run.
+
+## Scheduling
+Claude Code routines can run this daily. Routines only see skills committed under `.claude/skills/`
+in this repo (not `~/.claude/skills/`), so keep skills here. Suggested routine prompt:
+"Run /prop-checklist for today with --odds --form for all teams, then summarize in the standard format."
