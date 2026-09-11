@@ -272,11 +272,13 @@
               <span class="status-chip {{ 'on' if fv.odds }}"><span class="status-dot" aria-hidden="true"></span>Odds {{ 'enabled' if fv.odds else 'off' }}</span>
               <span class="status-chip sport-support {{ 'on' if fv.statcast }}" data-sport-support="statcast"><span class="status-dot" aria-hidden="true"></span>Statcast {{ 'enabled' if fv.statcast else 'off' }}</span>
               <span class="status-chip {{ 'on' if fv.form }}"><span class="status-dot" aria-hidden="true"></span>Recent form {{ 'enabled' if fv.form else 'off' }}</span>
+              <span class="status-chip sport-support {{ 'on' if fv.simulate }}" data-sport-support="simulate"><span class="status-dot" aria-hidden="true"></span>Simulations {{ 'enabled' if fv.simulate else 'off' }}</span>
             </div>
             <label class="check"><input type="checkbox" name="odds" {% if fv.odds %}checked{% endif %}> Posted lines / edge (Odds API)</label>
             <label class="check sport-support" data-sport-support="statcast"><input type="checkbox" name="statcast" {% if fv.statcast %}checked{% endif %}> Statcast HR profile (needed for Laser/Moonshot)</label>
             <label class="check"><input type="checkbox" name="form" {% if fv.form %}checked{% endif %}> Recent form</label>
             <label class="check"><input type="checkbox" name="parlay_math" {% if fv.parlay_math %}checked{% endif %}> Parlay math</label>
+            <label class="check sport-support" data-sport-support="simulate"><input type="checkbox" name="simulate" {% if fv.simulate %}checked{% endif %}> Monte Carlo simulation (10,000 trials, match-level props)</label>
             <label class="check sport-support" data-sport-support="offline"><input type="checkbox" name="offline" {% if fv.offline %}checked{% endif %}> Offline (fixtures, no network)</label>
           </div>
         </details>
@@ -372,6 +374,7 @@
                            data-score="{{ r.total }}"
                            data-tier="{{ r.tier if r.tier is defined else '' }}"
                            data-note="{{ r.note if r.note is defined and r.note else '' }}"
+                           data-narrative="{{ r.narrative if r.narrative is defined and r.narrative else '' }}"
                            data-p-model="{{ r.p_model if (r.p_model is defined and r.p_model is not none) else '' }}"
                            data-p-book="{{ r.p_book if (r.p_book is defined and r.p_book is not none) else '' }}"
                            data-book-line="{{ r.book_line if (r.book_line is defined and r.book_line is not none) else '' }}"
@@ -513,7 +516,7 @@
   <script>
     (function () {
       var SUPPORTS = {
-        {% for key, cfg in sports.items() %}"{{ key }}": {statcast: {{ 'true' if cfg.supports_statcast else 'false' }}, offline: {{ 'true' if cfg.supports_offline else 'false' }}}{{ ',' if not loop.last }}{% endfor %}
+        {% for key, cfg in sports.items() %}"{{ key }}": {statcast: {{ 'true' if cfg.supports_statcast else 'false' }}, offline: {{ 'true' if cfg.supports_offline else 'false' }}, simulate: {{ 'true' if cfg.supports_simulate else 'false' }}}{{ ',' if not loop.last }}{% endfor %}
       };
       var input = document.getElementById('sport-input');
       var tabs = document.querySelectorAll('.sport-tab');
@@ -839,6 +842,7 @@
         }
         addRow('Matchup', card.dataset.matchup);
         addRow('Note', card.dataset.note);
+        addRow('Simulation', card.dataset.narrative);
         addRow('Book line', card.dataset.bookLine);
         addRow('Book fair price', fmtPct(card.dataset.pBook));
 

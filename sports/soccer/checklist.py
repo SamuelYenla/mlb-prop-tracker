@@ -34,8 +34,10 @@ from collections import defaultdict
 
 from common import scoring
 from common.names import norm_name
+from common.narrative import simulation_narrative
 from common.odds_math import american_to_implied, consensus_line, consensus_multiway, consensus_yesno, fair_probs
 from common.poisson import best_threshold, edge, poisson_p_at_least
+from common.simulate import simulate_match_poisson
 
 from . import core, espn_api, injuries
 from . import odds as soccer_odds
@@ -178,6 +180,19 @@ def evaluate_offense(b: Bundle, game: dict, team: str, opp_team: str, prop_keys:
             out[pk].append(entry)
 
 
+def _attach_simulation(entry: dict, sim: dict | None, hits: int, side: str) -> None:
+    """If a simulation batch was run for this match, attach entry['sim'] (trials/hits/
+    hit_rate, see common/simulate.py) and entry['narrative'] (see common/narrative.py) --
+    reuses the p_book/edge_pts already computed from the closed-form model above, rather
+    than recomputing a second book comparison from the simulation."""
+    if sim is None:
+        return
+    trials = sim["trials"]
+    entry["sim"] = {"trials": trials, "hits": hits, "hit_rate": hits / trials}
+    entry["narrative"] = simulation_narrative(side, hits / trials, trials,
+                                               entry.get("p_book"), entry.get("edge_pts"))
+
+
 def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict):
     """Team-level: match_result (3 entries), btts (1 entry), correct_score (top-5 scorelines
     by model probability). No injury gate, no player -- same reasoning as every other sport's
@@ -195,6 +210,12 @@ def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict)
     away_disp = team_display(away, b.league)
     matchup = f"{away_disp} @ {home_disp}"
     note = f"expected-goals model (home {home_exp:.2f}, away {away_exp:.2f})"
+    # One simulation batch feeds match_result/btts/correct_score below (see
+    # common/simulate.py's module docstring on why: one consistent trial set beats three
+    # isolated closed-form calls for THIS purpose -- the display narrative -- without
+    # replacing the closed-form model/tier/edge/scoring path above, which is unchanged).
+    sim = (simulate_match_poisson(home_exp, away_exp, trials=getattr(b.args, "sim_trials", 10_000))
+           if getattr(b.args, "simulate", False) else None)
     # See core.py's edge_factor docstring -- a large edge only unlocks Strong Play once BOTH
     # teams have enough of a real season sample that this model is plausibly competitive
     # with the book, not just early-season noise dressed up as "value."
@@ -234,6 +255,9 @@ def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict)
                      "game_time_utc": game.get("time_utc"), "venue": game.get("venue"), "matchup": matchup,
                      "headshot": None, "n": 1, "p_model": prob}
             entry.update(book_extra)
+            sim_hits = {"home": sim["home_wins"], "away": sim["away_wins"], "draw": sim["draws"]}[book_key] if sim else 0
+            side = "Draw" if book_key == "draw" else f"{team_label} to win"
+            _attach_simulation(entry, sim, sim_hits, side)
             if "match_result" in prop_keys:
                 out["match_result"].append(entry)
             if "ml" in prop_keys:
@@ -258,6 +282,7 @@ def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict)
                      "game_time_utc": game.get("time_utc"), "venue": game.get("venue"), "matchup": matchup,
                      "headshot": None, "n": 1, "p_model": prob}
             entry.update(book_extra)
+            _attach_simulation(entry, sim, sim["btts_yes"] if sim else 0, "Both Teams to Score")
             out["btts"].append(entry)
 
     if "correct_score" in prop_keys:
@@ -297,6 +322,7 @@ def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict)
                      "game_time_utc": game.get("time_utc"), "venue": game.get("venue"), "matchup": score_matchup,
                      "headshot": None, "n": 1, "p_model": model_p}
             entry.update(book_extra)
+            _attach_simulation(entry, sim, sim["scorelines"].get((h, a), 0) if sim else 0, f"{h}-{a}")
             out["correct_score"].append(entry)
 
 

@@ -449,6 +449,63 @@ class TestMoneylineAlias(unittest.TestCase):
         self.assertTrue(all(a is not b for a, b in zip(out["match_result"], out["ml"])))
 
 
+class TestSimulationWiring(unittest.TestCase):
+    """--simulate wiring in evaluate_match_props (see common/simulate.py, common/narrative.py).
+    Only checks that sim/narrative get attached with sane shapes -- the actual Monte Carlo
+    math has its own convergence tests in tests/common/test_simulate.py."""
+
+    def _bundle(self):
+        standings = {
+            "MNC": {"scored": 30, "allowed": 12, "games_played": 10},
+            "COV": {"scored": 14, "allowed": 20, "games_played": 10},
+        }
+        b = _FakeBundle("epl", standings)
+        b.args.simulate = True
+        b.args.sim_trials = 2_000
+        return b
+
+    def test_match_result_entries_get_sim_and_narrative(self):
+        from sports.soccer import checklist
+        b = self._bundle()
+        game = {"home": "MNC", "away": "COV", "time_utc": None, "venue": "Test Ground"}
+        out = {"match_result": []}
+        checklist.evaluate_match_props(b, game, ["match_result"], out)
+        self.assertTrue(out["match_result"])
+        for r in out["match_result"]:
+            self.assertEqual(r["sim"]["trials"], 2_000)
+            self.assertGreaterEqual(r["sim"]["hits"], 0)
+            self.assertAlmostEqual(r["sim"]["hit_rate"], r["sim"]["hits"] / 2_000)
+            self.assertIn("simulations", r["narrative"])
+
+    def test_btts_and_correct_score_also_get_sim(self):
+        from sports.soccer import checklist
+        b = self._bundle()
+        game = {"home": "MNC", "away": "COV", "time_utc": None, "venue": "Test Ground"}
+        out = {"btts": [], "correct_score": []}
+        checklist.evaluate_match_props(b, game, ["btts", "correct_score"], out)
+        if out["btts"]:
+            self.assertIn("sim", out["btts"][0])
+        if out["correct_score"]:
+            self.assertIn("sim", out["correct_score"][0])
+
+    def test_no_sim_fields_when_simulate_off(self):
+        # default _FakeArgs() has no `simulate` attribute at all -- getattr(..., False) must
+        # degrade to the pre-existing behavior, same as TestMoneylineAlias above.
+        from sports.soccer import checklist
+        standings = {
+            "MNC": {"scored": 30, "allowed": 12, "games_played": 10},
+            "COV": {"scored": 14, "allowed": 20, "games_played": 10},
+        }
+        b = _FakeBundle("epl", standings)
+        game = {"home": "MNC", "away": "COV", "time_utc": None, "venue": "Test Ground"}
+        out = {"match_result": []}
+        checklist.evaluate_match_props(b, game, ["match_result"], out)
+        self.assertTrue(out["match_result"])
+        for r in out["match_result"]:
+            self.assertNotIn("sim", r)
+            self.assertNotIn("narrative", r)
+
+
 class TestHeadToHead(unittest.TestCase):
     """espn_api.parse_head_to_head -- real, added 2026-09-08. Same shape as NFL/CFB's, but
     uses raw ESPN abbreviations directly (no norm_team), matching parse_schedule's existing

@@ -128,6 +128,7 @@ SPORTS = {
         "season_default": int(os.environ.get("MLB_SEASON", "2026")),
         "supports_statcast": True,
         "supports_offline": True,
+        "supports_simulate": False,
         "logo_map": mlb_logo_map,
     },
     "nfl": {
@@ -138,6 +139,7 @@ SPORTS = {
         "season_default": int(os.environ.get("NFL_SEASON", "2025")),
         "supports_statcast": False,
         "supports_offline": False,
+        "supports_simulate": False,
         "logo_map": nfl_logo_map,
     },
     "cfb": {
@@ -148,6 +150,7 @@ SPORTS = {
         "season_default": int(os.environ.get("CFB_SEASON", "2025")),
         "supports_statcast": False,
         "supports_offline": False,
+        "supports_simulate": False,
         "logo_map": cfb_logo_map,
     },
     "soccer": {
@@ -166,6 +169,7 @@ SPORTS = {
         "season_default": int(os.environ.get("SOCCER_SEASON", "2025")),
         "supports_statcast": False,
         "supports_offline": False,
+        "supports_simulate": True,  # match_result/btts/correct_score wired to common/simulate.py
         "logo_map": soccer_logo_map,
     },
 }
@@ -184,6 +188,7 @@ def form_defaults():
         "form": False,
         "offline": False,
         "parlay_math": False,
+        "simulate": False,
         "min_score": 1,
     }
 
@@ -204,6 +209,7 @@ def read_form(f):
         "form": f.get("form") == "on",
         "offline": f.get("offline") == "on",
         "parlay_math": f.get("parlay_math") == "on",
+        "simulate": f.get("simulate") == "on",
         "min_score": f.get("min_score", "1").strip(),
     }
 
@@ -235,6 +241,8 @@ def build_argv(fv):
         argv += ["--min-score", str(fv["min_score"])]
     if fv["parlay_math"]:
         argv.append("--parlay-math")
+    if fv["simulate"] and cfg["supports_simulate"]:
+        argv.append("--simulate")
     return argv
 
 

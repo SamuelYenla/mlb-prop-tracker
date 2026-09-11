@@ -18,7 +18,7 @@ git clone <your repo> && cd mlb-prop-tracker
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 python3 -m pip install -r requirements.txt             # plain `pip` isn't always on PATH
 cp .env.example .env                                   # add your ODDS_API_KEY
-python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 151 tests, all offline
+python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 168 tests, all offline
 python check_setup.py                                  # hits every live MLB source once, reports OK/FAIL + Odds quota
 python run_checklist.py --offline --props hits hrr hr laser moonshot k --odds --statcast --form
 ```
@@ -56,6 +56,11 @@ python run_checklist.py --sport cfb --teams ALA AUB --props pass_yds rush_yds re
 python run_checklist.py --sport mlb --props ml --odds   # moneyline (team-level, MLB/NFL/CFB)
 python run_checklist.py --sport soccer --league la_liga --teams VAL BAR \
     --props goals assists shots goalscorer match_result btts correct_score --odds
+
+python run_checklist.py --sport soccer --props match_result btts correct_score --odds --simulate
+    # adds a Monte Carlo batch (10,000 trials by default, --sim-trials to change it) and a
+    # plain-English narrative per pick -- see CLAUDE.md's "Simulations" section. Soccer's
+    # match-level props only for now; other sports print a one-time warning and ignore it.
 ```
 
 Or in Claude Code: `/prop-checklist run tonight for the Yankees and Dodgers with odds`.
@@ -139,7 +144,8 @@ User-Agent and on-disk caching. Don't loop these interactively.
 run_checklist.py      thin --sport dispatcher (start here); webapp.py is its web UI
 check_setup.py        first-run integration check, also --sport dispatched
 common/               sport-agnostic: poisson.py, normal_model.py, scoring.py, odds_math.py,
-                       names.py, injury_gate.py, weather.py, http_cache.py
+                       names.py, injury_gate.py, weather.py, http_cache.py, simulate.py
+                       (Monte Carlo over the same models), narrative.py (sentence templater)
 sports/mlb/           everything MLB-specific: teams.py, mlb_api.py, injuries.py, odds.py,
                        statcast.py, core.py (tiers/factors), checklist.py (the pipeline)
 sports/nfl/           everything NFL-specific: teams.py, espn_api.py, injuries.py, odds.py,

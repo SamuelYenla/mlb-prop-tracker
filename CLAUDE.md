@@ -24,8 +24,10 @@ starting point for the user's own judgment.
 - `common/` — sport-agnostic: Poisson math (`poisson.py`), continuous/Normal math for
   yardage-style props (`normal_model.py`), the tier→verdict combiner (`scoring.py`), vig
   removal / consensus odds math (`odds_math.py`), player-name normalization (`names.py`),
-  the injury gate (`injury_gate.py`), and Open-Meteo weather (`weather.py`, takes a venue
-  dict — not a sport-specific team table).
+  the injury gate (`injury_gate.py`), Open-Meteo weather (`weather.py`, takes a venue
+  dict — not a sport-specific team table), a Monte Carlo layer over the same Poisson/Normal
+  models (`simulate.py`, see the Simulations section below), and a narrative templater over
+  simulate.py's output (`narrative.py`).
 - `sports/<sport>/` — everything sport-specific: team codes/venues, live data-source
   wrappers, tier cutoffs, matchup-factor functions, and `checklist.py` (the
   Bundle/evaluate/build_report/print_report pipeline). Each sport package exposes
@@ -339,6 +341,41 @@ labeled by its start year, matching ESPN's own convention).
 **Matchup/recent-form factors are stubbed at 0 (neutral), on purpose** — `--form` prints a
 warning and does nothing, same reasoning as NFL/CFB. **No `--offline` mode, no weather** — same
 design accommodation as NFL/CFB.
+
+## Simulations (Monte Carlo; recorded 2026-09-11 build)
+`--simulate` (plus `--sim-trials`, default 10,000) runs a Monte Carlo batch alongside the
+closed-form model and attaches a plain-English narrative to each pick — see `common/
+simulate.py` and `common/narrative.py`. **Currently wired for Soccer's match-level props only**
+(`match_result`/`ml`/`btts`/`correct_score`, in `sports/soccer/checklist.py`'s
+`evaluate_match_props`) — MLB/NFL/CFB print a one-time `[warn]` and ignore the flag (each
+sport's `finalize_args`), a real gap tracked here, not hidden.
+
+**This is not a new predictive model.** `simulate_match_poisson(home_exp, away_exp, trials)`
+draws repeated `(home_goals, away_goals)` pairs from the SAME independent-Poisson model
+`sports/soccer/core.py`'s `goal_grid` already computes in closed form — a trial count
+converges to the closed-form probability as trials → ∞ (see
+`tests/common/test_simulate.py`'s consistency checks, which assert convergence within
+statistical tolerance at a fixed seed, not exact equality). It exists for two things the
+closed-form math alone doesn't give: a genuine "N of 10,000 trials" hit count to display, and
+one consistent trial batch feeding match_result/btts/correct_score together instead of three
+isolated closed-form calls.
+
+**One simulation batch per game**, not one per market — computed once in
+`evaluate_match_props` (if `args.simulate`) and read off by all three markets via
+`_attach_simulation()`, mirroring `core.py`'s own "ONE shared model feeds match_result/btts/
+correct_score" principle (see `core.py`'s module docstring).
+
+**Recent-form backtest is NOT included** — the narrative's "M of the last K comparable matches
+landed the same side" clause (`common.narrative.simulation_narrative`'s `recent_form`
+parameter) is only rendered when a caller passes it; no sport currently pulls the per-market
+game-log history needed to compute it, so it's omitted from the sentence rather than
+fabricated as 0/0. Real follow-up work, not attempted here.
+
+**Performance**: pure stdlib (`random` + `math`, no numpy/scipy — same constraint
+`sports/soccer/core.py`'s own docstring states for the Poisson math it's built on). A Poisson
+draw uses Knuth's product-of-uniforms method, fine for the small lambdas (usually well under 5)
+any sport here ever produces; 10,000 trials × 2 draws/trial is on the order of tens of
+milliseconds per game, only paid when `--simulate` is passed.
 
 ## Moneyline (real, not fabricated; recorded 2026-09-03 build)
 A team-level game-winner pick, available as `ml` in all three sports' `--props`. It doesn't
