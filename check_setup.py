@@ -25,7 +25,7 @@ from common import weather as common_weather  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--sport", choices=["mlb", "nfl", "cfb", "soccer"], default="mlb")
-ap.add_argument("--league", default="epl", help="soccer only -- one of the 14 Soccer HUB leagues (default: epl)")
+ap.add_argument("--league", default="epl", help="soccer only -- one of the 25 Soccer HUB leagues (default: epl)")
 args = ap.parse_args()
 
 results = []

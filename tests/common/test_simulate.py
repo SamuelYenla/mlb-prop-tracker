@@ -10,7 +10,9 @@ import unittest
 from common.narrative import simulation_narrative
 from common.normal_model import p_over
 from common.poisson import model_over_prob
-from common.simulate import simulate_match_poisson, simulate_normal_over, simulate_poisson_over
+from common.simulate import (
+    simulate_joint_predicates, simulate_match_poisson, simulate_normal_over, simulate_poisson_over,
+)
 
 
 class TestSimulatePoissonOver(unittest.TestCase):
@@ -69,6 +71,56 @@ class TestSimulateMatchPoisson(unittest.TestCase):
     def test_scorelines_sum_to_trials(self):
         sim = simulate_match_poisson(1.3, 0.9, trials=2_000, seed=9)
         self.assertEqual(sum(sim["scorelines"].values()), 2_000)
+
+
+def _pmf(lam: float, k: int) -> float:
+    return math.exp(-lam) * lam ** k / math.factorial(k)
+
+
+def _closed_form_grid_prob(home_exp: float, away_exp: float, predicate, max_goals: int = 12) -> float:
+    """Independent-Poisson closed form for a single (h, a) predicate -- inlined here rather
+    than importing sports/soccer/core.py's goal_grid, since common/ tests shouldn't depend
+    on a specific sport's module (the layering every sports/<sport>/ package already relies
+    on: common/ is imported BY sports/, never the reverse)."""
+    return sum(_pmf(home_exp, h) * _pmf(away_exp, a) for h in range(max_goals + 1)
+               for a in range(max_goals + 1) if predicate(h, a))
+
+
+class TestSimulateJointPredicates(unittest.TestCase):
+    """Added 2026-09-15 for Same Game Parlay -- see soccer's checklist.py."""
+
+    def test_single_predicate_converges_to_marginal(self):
+        home_exp, away_exp = 1.6, 1.1
+        p_home = _closed_form_grid_prob(home_exp, away_exp, lambda h, a: h > a)
+        sim = simulate_joint_predicates(home_exp, away_exp, [lambda h, a: h > a], trials=30_000, seed=1)
+        self.assertAlmostEqual(sim["hit_rate"], p_home, delta=0.02)
+
+    def test_mutually_exclusive_predicates_never_both_hit(self):
+        # home win AND away win can never happen in the same trial -- joint must be ~0.
+        sim = simulate_joint_predicates(1.6, 1.1, [lambda h, a: h > a, lambda h, a: h < a],
+                                         trials=20_000, seed=2)
+        self.assertEqual(sim["hits"], 0)
+
+    def test_correlated_legs_diverge_from_naive_independent_product(self):
+        # A big home favorite's win is more likely to come via a low-scoring/shutout-style
+        # scoreline than independence would suggest -- "home win" and "no BTTS" are
+        # positively correlated, not independent, for exactly this reason.
+        home_exp, away_exp = 2.5, 0.6
+        p_home = _closed_form_grid_prob(home_exp, away_exp, lambda h, a: h > a)
+        btts = _closed_form_grid_prob(home_exp, away_exp, lambda h, a: h >= 1 and a >= 1)
+        naive = p_home * (1 - btts)
+        joint = simulate_joint_predicates(
+            home_exp, away_exp,
+            [lambda h, a: h > a, lambda h, a: not (h >= 1 and a >= 1)],
+            trials=50_000, seed=3,
+        )
+        self.assertGreater(joint["hit_rate"], naive)  # real correlation, not the naive product
+
+    def test_deterministic_with_seed(self):
+        preds = [lambda h, a: h > a]
+        a = simulate_joint_predicates(1.6, 1.1, preds, trials=5_000, seed=7)
+        b = simulate_joint_predicates(1.6, 1.1, preds, trials=5_000, seed=7)
+        self.assertEqual(a, b)
 
 
 class TestSimulationNarrative(unittest.TestCase):

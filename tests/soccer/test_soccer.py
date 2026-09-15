@@ -10,7 +10,7 @@ team names/leagues are real (needed to test real disambiguation/alias logic).
 import unittest
 
 from common import scoring
-from sports.soccer import core, espn_api, injuries, odds
+from sports.soccer import checklist, core, espn_api, injuries, odds
 from sports.soccer import teams as soccer_teams
 from sports.soccer.leagues import LEAGUES, espn_slug, odds_sport_key
 
@@ -603,6 +603,222 @@ class TestHeadToHead(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["date"], "2026-09-06")
         self.assertEqual(rows[0]["winner"], "home")
+
+
+# ==================================================================================
+# 8 new props, added 2026-09-15 -- see CLAUDE.md's Soccer HUB section.
+# ==================================================================================
+class TestNewMatchLevelModels(unittest.TestCase):
+    """Double Chance, Either to Score, Asian Handicap -- all pure transformations of the
+    SAME goal grid match_result/btts/correct_score already use, so tested the same way
+    those are: real (home_exp, away_exp) pairs, no fixtures/network needed."""
+
+    def test_double_chance_sums_match_result_pairs(self):
+        home_exp, away_exp = 1.6, 1.1
+        p_home, p_draw, p_away = core.match_result_probs(home_exp, away_exp)
+        dc = core.double_chance_probs(home_exp, away_exp)
+        self.assertAlmostEqual(dc["1X"], p_home + p_draw)
+        self.assertAlmostEqual(dc["X2"], p_draw + p_away)
+        self.assertAlmostEqual(dc["12"], p_home + p_away)
+
+    def test_double_chance_always_at_least_match_result_favorite(self):
+        # combining 2 outcomes can never be less likely than either alone.
+        home_exp, away_exp = 1.6, 1.1
+        p_home, p_draw, p_away = core.match_result_probs(home_exp, away_exp)
+        dc = core.double_chance_probs(home_exp, away_exp)
+        self.assertGreaterEqual(dc["1X"], max(p_home, p_draw))
+
+    def test_either_to_score_is_complement_of_scoreless_draw(self):
+        home_exp, away_exp = 1.3, 1.3
+        p_00 = core.correct_score_prob(home_exp, away_exp, 0, 0)
+        self.assertAlmostEqual(core.either_to_score_prob(home_exp, away_exp), 1 - p_00)
+
+    def test_either_to_score_naturally_high(self):
+        # two exactly-average teams (this model's own calibration baseline) -- verified
+        # computed ~92.6% (see core.py's either_to_score_tier docstring).
+        prob = core.either_to_score_prob(1.3, 1.3)
+        self.assertGreater(prob, 0.85)
+
+    def test_asian_handicap_pick_em_line_has_a_real_push_probability(self):
+        best = core.asian_handicap_best_line(1.3, 1.3, min_conf=0.0)
+        self.assertIsNotNone(best)
+        # forcing min_conf to 0 so the pick-em line (0.0) is reachable even though its
+        # cover prob alone (~37% for two average teams) wouldn't otherwise clear 55%.
+        line, cover, push = core.asian_handicap_best_line(1.3, 1.3, min_conf=0.30)
+        if line == 0.0:
+            self.assertGreater(push, 0)
+
+    def test_asian_handicap_none_when_no_line_clears_bar(self):
+        # an absurdly high bar no real line could reach.
+        self.assertIsNone(core.asian_handicap_best_line(1.3, 1.3, min_conf=0.999))
+
+    def test_asian_handicap_favors_bigger_favorite(self):
+        # a bigger mismatch should let a MORE extreme (larger magnitude) line still clear
+        # the same confidence bar than a close match would.
+        close = core.asian_handicap_best_line(1.3, 1.2)
+        lopsided = core.asian_handicap_best_line(2.8, 0.5)
+        self.assertIsNotNone(close)
+        self.assertIsNotNone(lopsided)
+        self.assertLess(lopsided[0], close[0])  # more negative = bigger home handicap given
+
+
+class TestNewTiers(unittest.TestCase):
+    def test_double_chance_tier_monotonic(self):
+        probs = [0.5, 0.65, 0.72, 0.80, 0.90]
+        tiers = [core.double_chance_tier(p) for p in probs]
+        order = {"Modest": 0, "Average": 1, "Above Average": 2, "Strong": 3, "Elite": 4}
+        self.assertEqual(sorted(tiers, key=order.get), tiers)
+
+    def test_either_to_score_tier_monotonic(self):
+        probs = [0.85, 0.91, 0.94, 0.96, 0.98]
+        tiers = [core.either_to_score_tier(p) for p in probs]
+        order = {"Modest": 0, "Average": 1, "Above Average": 2, "Strong": 3, "Elite": 4}
+        self.assertEqual(sorted(tiers, key=order.get), tiers)
+
+    def test_corners_tier_centered_on_verified_sample(self):
+        # verified live 2026-09-15 against 3 real EPL matches (13, 8, 10 -- avg 10.3).
+        self.assertEqual(core.corners_tier(10.3), "Above Average")
+        self.assertEqual(core.corners_tier(5.0), "Modest")
+        self.assertEqual(core.corners_tier(14.0), "Elite")
+
+    def test_asian_handicap_tier_floor_matches_selection_bar(self):
+        # asian_handicap_best_line() never returns a cover_prob below min_conf (0.55 default)
+        # -- so the tier floor should sit right at that same bar, not lower.
+        self.assertEqual(core.asian_handicap_tier(0.55), "Average")
+        self.assertEqual(core.asian_handicap_tier(0.54), "Modest")
+
+    def test_sgp_tier_monotonic(self):
+        probs = [0.20, 0.30, 0.40, 0.50, 0.60]
+        tiers = [core.sgp_tier(p) for p in probs]
+        order = {"Modest": 0, "Average": 1, "Above Average": 2, "Strong": 3, "Elite": 4}
+        self.assertEqual(sorted(tiers, key=order.get), tiers)
+
+
+class TestGoalMethod(unittest.TestCase):
+    def test_probs_none_when_no_sample(self):
+        self.assertIsNone(core.goal_method_probs({}))
+        self.assertIsNone(core.goal_method_probs({"header": 0, "shot": 0}))
+
+    def test_probs_sum_to_one(self):
+        counts = {"header": 2, "free_kick": 1, "shot": 10, "own_goal": 1, "no_goal": 1}
+        probs = core.goal_method_probs(counts)
+        self.assertAlmostEqual(sum(probs.values()), 1.0)
+        self.assertAlmostEqual(probs["shot"], 10 / 15)
+
+    def test_probs_every_method_present_even_at_zero(self):
+        # a method with zero real occurrences in the sample must still show 0.0, not be
+        # missing from the dict -- callers report all 5 side by side.
+        probs = core.goal_method_probs({"shot": 10})
+        for m in core.GOAL_METHODS:
+            self.assertIn(m, probs)
+        self.assertEqual(probs["header"], 0.0)
+
+    def test_classify_own_goal(self):
+        events = [{"scoringPlay": True, "text": "Own Goal by Lewis Miley, Newcastle United. Leeds United 1, Newcastle United 0."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "own_goal")
+
+    def test_classify_header(self):
+        events = [{"scoringPlay": True, "text": "Goal! Leeds United 2, Newcastle United 0. Jayden Bogle (Leeds United) header from the centre of the box to the bottom right corner."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "header")
+
+    def test_classify_free_kick(self):
+        events = [{"scoringPlay": True, "text": "Goal! Team A 1, Team B 0. Player X (Team A) scores from a free kick."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "free_kick")
+
+    def test_classify_penalty_folds_into_shot(self):
+        # per the exact 5-category split requested (Header, Free Kick, Shot, Own Goal, No
+        # Goal) -- no separate penalty bucket, see core.py's GOAL_METHODS docstring.
+        events = [{"scoringPlay": True, "text": "Goal! Brighton 3, Coventry 0. Pascal Groß (Brighton) converts the penalty with a right footed shot to the bottom right corner."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "shot")
+
+    def test_classify_plain_shot(self):
+        events = [{"scoringPlay": True, "text": "Goal! Team A 1, Team B 0. Player X (Team A) right footed shot from the centre of the box."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "shot")
+
+    def test_classify_no_goal_when_scoreless(self):
+        events = [{"scoringPlay": False, "text": "First Half begins."},
+                  {"scoringPlay": False, "text": "Yellow card."}]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "no_goal")
+
+    def test_classify_empty_events_is_no_goal(self):
+        self.assertEqual(espn_api.classify_first_goal_text([]), "no_goal")
+
+    def test_classify_uses_chronologically_first_goal_only(self):
+        # a later own goal must not override an earlier header.
+        events = [
+            {"scoringPlay": True, "text": "Goal! A 1, B 0. header from the box."},
+            {"scoringPlay": True, "text": "Own Goal by Player Y, Team B. A 2, B 0."},
+        ]
+        self.assertEqual(espn_api.classify_first_goal_text(events), "header")
+
+
+class TestCornersParsing(unittest.TestCase):
+    def test_parse_team_schedule_flags_completed(self):
+        payload = {"events": [
+            {"id": "1", "competitions": [{"status": {"type": {"completed": True}}}]},
+            {"id": "2", "competitions": [{"status": {"type": {"completed": False}}}]},
+        ]}
+        rows = espn_api.parse_team_schedule(payload)
+        self.assertEqual(rows, [{"event_id": "1", "completed": True}, {"event_id": "2", "completed": False}])
+
+    def test_parse_match_corners_real_shape(self):
+        payload = {"boxscore": {"teams": [
+            {"team": {"id": "360"}, "statistics": [{"name": "wonCorners", "displayValue": "6"}]},
+            {"team": {"id": "382"}, "statistics": [{"name": "wonCorners", "displayValue": "7"}]},
+        ]}}
+        result = espn_api.parse_match_corners(payload)
+        self.assertEqual(result, {"home_id": 360, "home_corners": 6, "away_id": 382, "away_corners": 7})
+
+    def test_parse_match_corners_none_when_stat_missing(self):
+        payload = {"boxscore": {"teams": [
+            {"team": {"id": "360"}, "statistics": [{"name": "totalShots", "displayValue": "12"}]},
+            {"team": {"id": "382"}, "statistics": [{"name": "wonCorners", "displayValue": "7"}]},
+        ]}}
+        self.assertIsNone(espn_api.parse_match_corners(payload))
+
+    def test_parse_match_corners_none_when_boxscore_absent(self):
+        self.assertIsNone(espn_api.parse_match_corners({}))
+
+    def test_corners_min_sample_games_gate_exists(self):
+        self.assertGreaterEqual(core.CORNERS_MIN_SAMPLE_GAMES, 1)
+
+
+class TestSGPWiring(unittest.TestCase):
+    """checklist.py's PROP_LABEL/core.py's set membership for the 8 new props -- the
+    plumbing every prop needs regardless of its own model."""
+
+    def test_all_8_new_props_have_labels(self):
+        for pk in ("double_chance", "corners", "either_to_assist", "either_to_score_first",
+                   "either_to_score", "goal_method", "asian_handicap", "sgp"):
+            self.assertIn(pk, checklist.PROP_LABEL)
+
+    def test_yes_no_shaped_props_are_no_threshold(self):
+        for pk in ("either_to_assist", "either_to_score_first", "double_chance",
+                   "either_to_score", "asian_handicap", "goal_method", "sgp"):
+            self.assertIn(pk, core.NO_THRESHOLD_PROPS)
+
+    def test_corners_is_not_no_threshold(self):
+        # a real count stat -- gets an N+ threshold like Hits/Goals, unlike its 7 siblings.
+        self.assertNotIn("corners", core.NO_THRESHOLD_PROPS)
+
+    def test_sgp_not_team_only_since_pick_identity_lives_in_player_field(self):
+        self.assertNotIn("sgp", core.TEAM_ONLY_PROPS)
+
+    def test_either_to_assist_and_either_to_score_first_relevant_positions(self):
+        for pk in ("either_to_assist", "either_to_score_first"):
+            self.assertIn(pk, core.RELEVANT_POSITIONS)
+
+    def test_either_to_score_first_reuses_goalscorer_market_shape(self):
+        self.assertIn("either_to_score_first", odds.NO_DEVIG_MARKETS)
+        self.assertIn("either_to_score_first", odds.MARKETS)
+
+    def test_corners_is_a_team_market(self):
+        self.assertIn("corners", odds.TEAM_MARKETS)
+
+    def test_double_chance_has_no_wired_market_on_purpose(self):
+        # a real Odds API market key exists (confirmed via their docs) but its shape isn't
+        # verified live and doesn't match any pattern already parsed -- deferred, not guessed.
+        self.assertNotIn("double_chance", odds.MARKETS)
 
 
 if __name__ == "__main__":

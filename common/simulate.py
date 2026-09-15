@@ -88,3 +88,34 @@ def simulate_match_poisson(home_exp: float, away_exp: float, trials: int = DEFAU
         scorelines[key] = scorelines.get(key, 0) + 1
     return {"trials": trials, "home_wins": home_wins, "draws": draws, "away_wins": away_wins,
             "btts_yes": btts_yes, "scorelines": scorelines}
+
+
+def simulate_joint_predicates(home_exp: float, away_exp: float, predicates: list, trials: int = DEFAULT_TRIALS,
+                               seed: int | None = None) -> dict:
+    """Added 2026-09-15 for Same Game Parlay -- the real point of this module (see its
+    docstring): every goals-derived match prop (match_result, btts, correct_score,
+    double_chance, either_to_score, asian_handicap) is a function of the SAME (h, a) draw,
+    so they are NOT independent of each other (a 3-0 home win has BTTS "No" every time, for
+    instance) -- multiplying their marginal probabilities the way this project's existing
+    parlay math does (and openly flags as a known limitation, see checklist.py's
+    print_report) overstates or understates the true combined probability depending on the
+    legs. Drawing (h, a) once per trial and checking ALL predicates against that SAME draw
+    captures the real correlation instead.
+
+    `predicates`: list of `(h: int, a: int) -> bool` -- one per leg, built from that leg's
+    own definition (e.g. `lambda h, a: h > a` for a home-win leg). -> {"trials", "hits",
+    "hit_rate"} -- hits = trials where every predicate was true simultaneously.
+
+    Scope: only captures correlation among legs that are themselves functions of (h, a).
+    A leg from a different model (a player prop, corners, goal method) combined with one of
+    these is still treated as independent when the caller multiplies this hit_rate against
+    that leg's own marginal probability -- this build has no joint model spanning goals and
+    those other stats. Documented, not hidden -- see checklist.py's SGP note."""
+    rng = random.Random(seed)
+    hits = 0
+    for _ in range(trials):
+        h = _poisson_variate(rng, home_exp)
+        a = _poisson_variate(rng, away_exp)
+        if all(pred(h, a) for pred in predicates):
+            hits += 1
+    return {"trials": trials, "hits": hits, "hit_rate": hits / trials}

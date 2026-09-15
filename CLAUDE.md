@@ -342,6 +342,121 @@ labeled by its start year, matching ESPN's own convention).
 warning and does nothing, same reasoning as NFL/CFB. **No `--offline` mode, no weather** — same
 design accommodation as NFL/CFB.
 
+## Soccer HUB expansion: 11 leagues, 8 new props (real, not fabricated; recorded 2026-09-15 build)
+
+**11 new leagues, verified live the same way the original 14 were.** EFL Cup, Eredivisie,
+Super League (Switzerland), Premiership (Scotland), Coppa Italia, Copa Libertadores, Copa
+Sudamericana, Premier League (Israel), UEFA Europa League, England League 1, England League 2
+— every ESPN slug hit live against `site.api.espn.com/.../teams` before being added (`leagues.py`).
+`odds_sport_key` is `None` for all 11 — no `ODDS_API_KEY` was available in this environment to
+verify The Odds API's coverage live; that's a real "not yet checked" gap, not a claim of no
+coverage, and `tests/soccer/test_soccer.py`'s `TestLeagues._NO_CONFIRMED_ODDS_COVERAGE` names
+them explicitly so the odds-coverage test doesn't silently start passing on a guess.
+
+**Egyptian Premier League and Superettan were requested but are NOT in this build.** Verified
+live: ESPN has no slug for Egypt at all (every plausible variant 404s, and it's absent from
+ESPN's own 218-competition catalog at `sports.core.api.espn.com/v2/sports/soccer/leagues`);
+Superettan (`swe.2`) resolves a league *name* but zero teams and zero events, including for
+past dates. Since ESPN is the only schedule/roster/stats source Soccer uses (no fallback),
+neither can be wired up without a genuinely new data integration — deferred by explicit user
+choice, not faked with a broken entry.
+
+**5 of the 11 are open-field cup/continental competitions with no hardcoded roster.** EFL Cup
+(92 possible entrants across the English pyramid), Coppa Italia (46), Copa Libertadores (46),
+Copa Sudamericana (56), UEFA Europa League (36) — unlike a closed ~12-24 club domestic league,
+these fields genuinely change every season/cycle. `sports/soccer/teams.py`'s `DYNAMIC_LEAGUES`
+set gets NO entry in the `TEAMS` literal at all; `ensure_teams_loaded()` fetches and caches a
+league's current entrants live from ESPN the first time it's touched (`norm_team`/
+`norm_short_name` call it automatically). Two real refresh cadences, both genuinely "live," not
+one: `run_checklist.py`/`check_setup.py` refetch lazily per invocation (always current);
+`webapp.py` calls `ensure_all_dynamic_teams_loaded()` once at its own module-import time (its
+`team_choices` dropdown is built once, eagerly, from a `TEAMS` snapshot — restart the webapp
+to refresh these 5 leagues' rosters, matching this project's own "restart to pick up changes"
+workflow, not a claim that leaving it running keeps them current). 3 real within-league
+abbreviation collisions found among the 6 *static* new leagues, fixed the same way Argentina
+Primera's RIV/INDR already was: Scotland's Dundee/Dundee United (`DUN`/`DUNU`), Switzerland's
+FC Luzern/Lausanne-Sport (`FCL`/`LAU`), and Israel's Ironi Tiberias (ESPN's own `abbreviation`
+field for that team IS the full name, not actually abbreviated — given `TIB`, matching this
+league's own town/suffix-based coding convention for every other club).
+
+**8 new props, ranging from a one-line model transform to two genuinely new data pipelines:**
+
+- **Double Chance, Either Team to Score, Asian Handicap** — pure transformations of the SAME
+  goal grid Match Result/BTTS/Correct Score already use, no new model. Double Chance sums
+  `match_result_probs`' pairs (1X/X2/12); Either to Score is `1 - P(0-0)`; Asian Handicap
+  (`asian_handicap_best_line`) reports OUR model's own fairest line among a fixed candidate set
+  (±2 to ±2 in half-goal steps), picking whichever clears the same 55% confidence bar
+  `common.poisson.best_threshold` already uses everywhere else — there is no Asian handicap
+  market for soccer match result anywhere in The Odds API (verified live against their public
+  betting-markets docs; soccer's only handicap variant there is corners-specific), so this is
+  reported as our own fair line, not a posted one.
+- **Either to Assist, Either to Score First** — reuse the exact per-player Poisson Yes/No
+  pattern Anytime Goalscorer already uses, over data already pulled (assists-per-start,
+  goals-per-start respectively). Either to Score First is a documented proxy — no per-player
+  "scores the match's FIRST goal" rate exists anywhere in this codebase's data, so the ordinary
+  anytime-goal rate stands in for it, same honesty as Goalscorer reusing `goals_tier`.
+- **Corners** — the one new prop whose cost scales with games played, not a flat per-run pull.
+  ESPN's per-match boxscore has real `wonCorners` per team (verified live), but no season-
+  aggregate endpoint anywhere — `checklist.py`'s `Bundle.team_corner_rate` fetches each team's
+  own last `CORNERS_SAMPLE_GAMES` (10) completed
+  matches' boxscores and averages won/conceded, blended simply (no Bayesian shrinkage the way
+  goals' model gets — the sample here is already small enough that a second layer of
+  approximation isn't worth it for a first build). `core.corners_tier`'s cutoffs are calibrated
+  against a real, small, live-verified sample (n=3 EPL matches, avg 10.3 total corners/match —
+  13, 8, 10), consistent with commonly-cited EPL averages (~10-11/match) but genuinely small —
+  revisit once more of the season has been played, same "provisional" honesty as every other
+  first-build tier in this module. Below `core.CORNERS_MIN_SAMPLE_GAMES` (3) real samples from
+  either team, this prop is skipped for that game entirely, never estimated from 1-2 games.
+- **Goal Method (first goal only)** — the other genuinely new pipeline, and the only one built
+  from free-text classification rather than a structured stat field. ESPN's boxscore has no
+  header/free-kick/open-play/own-goal breakdown anywhere — but each goal event's own commentary
+  `text` reliably names the method in practice (verified live against real 2026-09 matches:
+  `"Own Goal by <player>, <team>"` always prefixes an own goal; `"header from"` for headers;
+  a plain `"left/right footed shot from"` for everything else, including penalties — "converts
+  the penalty with a right footed shot" is real verified phrasing, which is why Penalty isn't
+  its own bucket: the requested 5-way split is Header / Free Kick / Shot / Own Goal / No Goal,
+  and the commentary itself calls a penalty a shot). `espn_api.classify_first_goal_text` is the
+  one place that keyword logic lives — an unusual phrasing ESPN hasn't used in the verified
+  sample could misclassify, a real, disclosed risk of text-keyword matching, not hidden.
+  Deliberately **league-scoped, not match-specific**: `Bundle.league_goal_method_counts` pools
+  every one of today's playing teams' own last `GOAL_METHOD_SAMPLE_GAMES_PER_TEAM` (10) matches
+  (deduped by event id) into ONE shared distribution for the whole slate — a single match's own
+  history is far too small a sample for a real 5-way categorical split. Below
+  `GOAL_METHOD_MIN_SAMPLE` (10) total classified matches, this prop reports nothing at all.
+- **Same Game Parlay (SGP)** — the real point of this whole expansion, and the only prop that
+  changes the existing parlay math rather than adding a new pick type. Every goals-derived
+  match prop above (Match Result, BTTS, Correct Score, Double Chance, Either to Score, Asian
+  Handicap) is a function of the SAME `(home_goals, away_goals)` draw, so they are NOT
+  independent of each other — a 3-0 home win has BTTS "No" every time, for instance — yet this
+  project's own existing parlay math multiplies marginal probabilities and says so out loud
+  (`print_report`: "Same-game legs are also correlated ... which this simple product ignores").
+  `common/simulate.py`'s new `simulate_joint_predicates` draws `(h, a)` once per Monte Carlo
+  trial and checks ALL of a parlay's legs against that SAME draw, capturing the real
+  correlation instead of assuming independence. Verified live: a big home favorite (2.5 vs 0.6
+  expected goals) combining "Home Win" + "BTTS No" shows a REAL joint probability of ~49.9% vs.
+  a naive independent product of ~45.4% — the two legs are positively correlated (a lopsided
+  win is more likely to come via a low-scoring scoreline than independence assumes), and the
+  naive math would have understated it. Capped at 2 legs from the SAME match, both already
+  Strong Play on their own — tighter than this project's general "2-3 leg" parlay guidance
+  (see "Parlay construction" below), since combining legs invites over-reach even with real
+  correlation math backing it. **Scope, stated plainly**: this only captures correlation among
+  legs that are themselves functions of `(h, a)` — a player prop, Corners, or Goal Method leg
+  combined with one of these is still treated as independent, since this build has no joint
+  model spanning goals and those other stats. Documented in `simulate_joint_predicates`'s own
+  docstring, not hidden.
+- **Double Chance has a real Odds API market key, but isn't wired to it.** Corners
+  (`alternate_totals_corners`) and Either to Score First (`player_first_goal_scorer`) both got
+  real market wiring in `odds.py` because their shapes are well-founded pattern reuse (Corners
+  mirrors the Over/Under `{point, price}` shape every player total market in this codebase
+  already uses, just team-scoped; Either to Score First mirrors Anytime Goalscorer's already-
+  verified one-sided shape, a sibling market in the same family). Double Chance's 3 outcomes
+  aren't mutually exclusive and match no pattern already parsed anywhere in this codebase — and
+  no `ODDS_API_KEY` was available in this environment to see a real response and get it right.
+  Deferred rather than guessed; all 3 of Corners/Either-to-Score-First/Double-Chance's actual
+  response *shapes* are unverified live either way (only the market *keys* were confirmed, via
+  The Odds API's public docs) — treat the odds/edge path for all 3 as unverified until checked
+  against a real response.
+
 ## Simulations (Monte Carlo; recorded 2026-09-11 build)
 `--simulate` (plus `--sim-trials`, default 10,000) runs a Monte Carlo batch alongside the
 closed-form model and attaches a plain-English narrative to each pick — see `common/
@@ -511,7 +626,11 @@ regression-to-the-mean for `team_strengths`) and `TRUSTED_SAMPLE_GAMES`/`TRUSTED
 = 8` (the games-played floor gating whether `edge_factor` can escalate to Strong-Play-enabling
 magnitude) live in `sports/soccer/core.py` — both proportionally match NFL's `MIN_G=4`/CFB's
 `MIN_G=3`/MLB's `MIN_G_HITTER=40` (~25% of a season), not new arbitrary numbers — see the
-Soccer HUB section's 2026-09-08 entry for the live findings that drove them. Head-to-head's
+Soccer HUB section's 2026-09-08 entry for the live findings that drove them.
+`core.CORNERS_MIN_SAMPLE_GAMES = 3`, `checklist.CORNERS_SAMPLE_GAMES = 10`,
+`checklist.GOAL_METHOD_SAMPLE_GAMES_PER_TEAM = 10`, `checklist.GOAL_METHOD_MIN_SAMPLE = 10`,
+and `core.ASIAN_HANDICAP_LINES` are the 5 new tunables from the 2026-09-15 Soccer HUB
+expansion — see that section for what each one gates and why. Head-to-head's
 per-sport `lookback_years` (MLB 3, Soccer 4, NFL/CFB 6) live in each sport's own
 `get_head_to_head` — see the Head-to-head section for the live research (2012/2001 lookback
 tests) that set NFL/CFB's cap specifically. Change any of these deliberately, with a note,
