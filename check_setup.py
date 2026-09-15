@@ -139,7 +139,7 @@ elif args.sport == "cfb":
 else:  # soccer
     from sports.soccer import espn_api, injuries, odds
     from sports.soccer.leagues import LEAGUES, odds_sport_key
-    from sports.soccer.teams import TEAMS, espn_id
+    from sports.soccer.teams import TEAMS, ensure_teams_loaded, espn_id
 
     league = args.league
     if league not in LEAGUES:
@@ -147,6 +147,10 @@ else:  # soccer
         sys.exit(2)
 
     check("ESPN: schedule", lambda: f"{len(espn_api.get_schedule(today, league))} games on {today} ({league})")
+    # DYNAMIC_LEAGUES (efl_cup, coppa_italia, copa_libertadores, copa_sudamericana,
+    # europa_league) have no hardcoded TEAMS entry -- this populates it live, same as
+    # norm_team() already does for every other soccer entry point.
+    ensure_teams_loaded(league)
     sample_abbr = next(iter(TEAMS[league]))
     roster = espn_api.get_team_roster(espn_id(sample_abbr, league), league)
     check(f"ESPN: roster ({sample_abbr})", lambda: f"{len(roster)} players")

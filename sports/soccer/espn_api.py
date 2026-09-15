@@ -92,6 +92,32 @@ def get_schedule(date_str: str, league: str) -> list[dict]:
     return parse_schedule(payload, league)
 
 
+# ---------------- teams (only the 5 DYNAMIC_LEAGUES call this -- see teams.py) ----------------
+def parse_teams(payload: dict) -> list[dict]:
+    """-> [{abbreviation, display, location, id, short}]. Same 5 raw ESPN fields
+    sports/soccer/teams.py's static TEAMS entries were built from by hand (displayName ->
+    display, location -> location, abbreviation -> abbreviation, id -> id as int); `short`
+    (shortDisplayName) is included only for teams.py's collision-disambiguation fallback."""
+    out = []
+    for entry in (payload.get("sports") or [{}])[0].get("leagues", [{}])[0].get("teams", []):
+        t = entry.get("team", {})
+        out.append({
+            "abbreviation": t.get("abbreviation"),
+            "display": t.get("displayName"),
+            "location": t.get("location"),
+            "id": int(t["id"]) if t.get("id") is not None else None,
+            "short": t.get("shortDisplayName") or t.get("displayName") or "",
+        })
+    return out
+
+
+def get_teams(league: str) -> list[dict]:
+    slug = espn_slug(league)
+    payload = _get(f"{SITE_BASE}/{slug}/teams",
+                   cache_key=f"soccer_{league}_teams", ttl_sec=3600)
+    return parse_teams(payload)
+
+
 # ---------------- roster (identity only -- no injury signal, see module docstring) ----------------
 def parse_roster(payload: dict) -> list[dict]:
     """-> [{player_id, name, position, headshot}]."""

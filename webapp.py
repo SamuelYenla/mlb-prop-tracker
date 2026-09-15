@@ -119,6 +119,15 @@ def date_options(days_ahead: int = 13) -> list[tuple[str, str]]:
     return out
 
 
+# Populate the 5 open-field cup/continental leagues (efl_cup, coppa_italia,
+# copa_libertadores, copa_sudamericana, europa_league) before SPORTS["soccer"]["team_choices"]
+# is built below -- that dict comprehension runs once, now, at import time, so it would
+# otherwise permanently miss these leagues' rosters for the life of this process (they start
+# empty in TEAMS; the run_checklist.py/check_setup.py CLI path refetches lazily per
+# invocation instead, so this call is webapp-specific -- see teams.py's
+# ensure_all_dynamic_teams_loaded docstring). Restart the server to refresh their rosters.
+soccer_teams.ensure_all_dynamic_teams_loaded()
+
 SPORTS = {
     "mlb": {
         "label": "MLB",

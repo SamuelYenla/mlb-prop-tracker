@@ -16,8 +16,19 @@ from sports.soccer.leagues import LEAGUES, espn_slug, odds_sport_key
 
 
 class TestLeagues(unittest.TestCase):
-    def test_all_14_leagues_present(self):
-        self.assertEqual(len(LEAGUES), 14)
+    # Leagues with no confirmed Odds API coverage: leagues_cup (a real, documented gap --
+    # not in The Odds API's soccer sports list at all, verified live 2026-09-04) plus all 11
+    # leagues added 2026-09-15, whose odds_sport_key is None because no ODDS_API_KEY was
+    # available to verify coverage live at the time -- not yet confirmed one way or the
+    # other. See sports/soccer/leagues.py's module docstring.
+    _NO_CONFIRMED_ODDS_COVERAGE = {
+        "leagues_cup", "efl_cup", "eredivisie", "switzerland_super_league",
+        "scotland_premiership", "coppa_italia", "copa_libertadores", "copa_sudamericana",
+        "israel_premier_league", "europa_league", "england_league_one", "england_league_two",
+    }
+
+    def test_all_25_leagues_present(self):
+        self.assertEqual(len(LEAGUES), 25)
 
     def test_leagues_cup_has_no_odds_coverage(self):
         # a real, documented gap -- not in The Odds API's soccer sports list at all.
@@ -25,7 +36,7 @@ class TestLeagues(unittest.TestCase):
 
     def test_every_other_league_has_odds_coverage(self):
         for lg in LEAGUES:
-            if lg == "leagues_cup":
+            if lg in self._NO_CONFIRMED_ODDS_COVERAGE:
                 continue
             self.assertIsNotNone(odds_sport_key(lg), lg)
 
@@ -85,6 +96,68 @@ class TestTeamNormalization(unittest.TestCase):
         # RotoWire's feed spans far more leagues than this module covers -- a miss is a
         # normal skip, not an error.
         self.assertIsNone(soccer_teams.norm_short_name("Schalke 04", "epl"))
+
+    def test_new_static_leagues_resolve(self):
+        # the 6 fixed-roster leagues added 2026-09-15 -- same shape as the original 14.
+        self.assertEqual(soccer_teams.norm_team("Ajax Amsterdam", "eredivisie"), "AJA")
+        self.assertEqual(soccer_teams.team_display("FCB", "switzerland_super_league"), "FC Basel")
+        self.assertEqual(soccer_teams.espn_id("CEL", "scotland_premiership"), 256)
+
+    def test_scotland_dundee_collision_disambiguated(self):
+        # a real within-league collision (both Dundee and Dundee United are "DUN" on ESPN)
+        # fixed the same way Argentina Primera's RIV/INDR was -- see teams.py's comment.
+        self.assertEqual(soccer_teams.team_display("DUN", "scotland_premiership"), "Dundee")
+        self.assertEqual(soccer_teams.team_display("DUNU", "scotland_premiership"), "Dundee United")
+
+    def test_switzerland_luzern_collision_disambiguated(self):
+        self.assertEqual(soccer_teams.team_display("FCL", "switzerland_super_league"), "FC Luzern")
+        self.assertEqual(soccer_teams.team_display("LAU", "switzerland_super_league"), "Lausanne Sports")
+
+
+class TestDynamicLeagues(unittest.TestCase):
+    """The 5 open-field cup/continental leagues (efl_cup, coppa_italia, copa_libertadores,
+    copa_sudamericana, europa_league) have no hardcoded TEAMS entry -- these test the pure
+    dedupe/caching logic with hand-built rows, offline, the same way every other pure
+    function in this file is tested (no network, no mocking)."""
+
+    def test_dedupe_keeps_unique_abbreviations(self):
+        rows = [
+            {"abbreviation": "ARS", "display": "Arsenal", "location": "Arsenal", "id": 359, "short": "Arsenal"},
+            {"abbreviation": "CEL", "display": "Celtic", "location": "Celtic", "id": 256, "short": "Celtic"},
+        ]
+        out = soccer_teams._dedupe_dynamic_teams(rows)
+        self.assertEqual(out["ARS"]["id"], 359)
+        self.assertEqual(out["CEL"]["id"], 256)
+
+    def test_dedupe_resolves_collision_via_short_display_name(self):
+        rows = [
+            {"abbreviation": "DUN", "display": "Dundee", "location": "Dundee", "id": 261, "short": "Dundee"},
+            {"abbreviation": "DUN", "display": "Dundee United", "location": "Dundee United", "id": 264, "short": "Dundee Utd"},
+        ]
+        out = soccer_teams._dedupe_dynamic_teams(rows)
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out["DUN"]["id"], 261)
+        self.assertEqual(out["DUNU"]["id"], 264)
+
+    def test_dedupe_falls_back_to_id_suffix_on_double_collision(self):
+        # a contrived triple-collision (not real data) -- exercises the last-resort branch.
+        rows = [
+            {"abbreviation": "X", "display": "Team One", "location": "Team One", "id": 1, "short": "X"},
+            {"abbreviation": "X", "display": "Team Two", "location": "Team Two", "id": 2, "short": "X"},
+        ]
+        out = soccer_teams._dedupe_dynamic_teams(rows)
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out["X"]["id"], 1)
+        self.assertEqual(out["X2"]["id"], 2)
+
+    def test_ensure_teams_loaded_is_noop_for_static_league(self):
+        before = soccer_teams.TEAMS["epl"]
+        soccer_teams.ensure_teams_loaded("epl")
+        self.assertIs(soccer_teams.TEAMS["epl"], before)
+
+    def test_dynamic_leagues_have_no_hardcoded_teams_entry(self):
+        for lg in soccer_teams.DYNAMIC_LEAGUES:
+            self.assertNotIn(lg, soccer_teams.TEAMS)
 
 
 class TestScheduleParsing(unittest.TestCase):
