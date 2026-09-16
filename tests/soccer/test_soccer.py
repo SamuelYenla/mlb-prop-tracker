@@ -681,6 +681,19 @@ class TestNewTiers(unittest.TestCase):
         self.assertEqual(core.corners_tier(5.0), "Modest")
         self.assertEqual(core.corners_tier(14.0), "Elite")
 
+    def test_total_goals_tier_centered_on_neutral_baseline(self):
+        # two exactly-average teams combine for ~2.6 expected goals (1.3 each, the neutral
+        # league_averages() fallback) -- "Above Average" is centered right there.
+        self.assertEqual(core.total_goals_tier(2.6), "Above Average")
+        self.assertEqual(core.total_goals_tier(1.5), "Modest")
+        self.assertEqual(core.total_goals_tier(3.5), "Elite")
+
+    def test_total_goals_tier_monotonic(self):
+        vals = [1.0, 2.0, 2.6, 3.2, 4.0]
+        tiers = [core.total_goals_tier(v) for v in vals]
+        order = {"Modest": 0, "Average": 1, "Above Average": 2, "Strong": 3, "Elite": 4}
+        self.assertEqual(sorted(tiers, key=order.get), tiers)
+
     def test_asian_handicap_tier_floor_matches_selection_bar(self):
         # asian_handicap_best_line() never returns a cover_prob below min_conf (0.55 default)
         # -- so the tier floor should sit right at that same bar, not lower.
@@ -819,6 +832,60 @@ class TestSGPWiring(unittest.TestCase):
         # a real Odds API market key exists (confirmed via their docs) but its shape isn't
         # verified live and doesn't match any pattern already parsed -- deferred, not guessed.
         self.assertNotIn("double_chance", odds.MARKETS)
+
+
+class TestTotalGoals(unittest.TestCase):
+    """Total Goals Over/Under (match-level, added 2026-09-16) -- reuses the goal-expectancy
+    model's home_exp + away_exp sum, best_threshold's N+ pattern, and the corners odds branch."""
+
+    def test_has_label(self):
+        self.assertIn("total_goals", checklist.PROP_LABEL)
+
+    def test_is_not_no_threshold(self):
+        # a genuine N+ count stat, same shape as corners, not a Yes/No pick.
+        self.assertNotIn("total_goals", core.NO_THRESHOLD_PROPS)
+
+    def test_is_team_only(self):
+        # no player identity -- team == player == matchup, unlike corners (which shares this
+        # shape but was left out of TEAM_ONLY_PROPS for reasons unrelated to this prop).
+        self.assertIn("total_goals", core.TEAM_ONLY_PROPS)
+
+    def test_is_a_team_market_in_odds(self):
+        self.assertIn("total_goals", odds.TEAM_MARKETS)
+        self.assertEqual(odds.MARKETS["total_goals"], "totals")
+
+    def test_parse_totals_market_shares_corners_shape(self):
+        payload = {"home_team": "Arsenal", "away_team": "Chelsea", "bookmakers": [
+            {"key": "testbook", "markets": [
+                {"key": "h2h", "outcomes": [{"name": "Arsenal", "price": -150},
+                                            {"name": "Chelsea", "price": 400},
+                                            {"name": "Draw", "price": 280}]},
+                {"key": "totals", "outcomes": [
+                    {"name": "Over", "point": 2.5, "price": -110},
+                    {"name": "Under", "point": 2.5, "price": -110},
+                ]},
+            ]},
+        ]}
+        result = odds.parse_event_props(payload, "epl")
+        row = result[("ARS", "total_goals")][0]
+        self.assertEqual(row["line"], 2.5)
+        self.assertEqual(row["over_price"], -110)
+        self.assertEqual(row["under_price"], -110)
+
+    def test_evaluate_match_props_produces_entry_for_average_teams(self):
+        standings = {
+            "MNC": {"scored": 30, "allowed": 12, "games_played": 10},
+            "COV": {"scored": 14, "allowed": 20, "games_played": 10},
+        }
+        b = _FakeBundle("epl", standings)
+        game = {"home": "MNC", "away": "COV", "time_utc": None, "venue": "Test Ground"}
+        out = {"total_goals": []}
+        checklist.evaluate_match_props(b, game, ["total_goals"], out)
+        self.assertTrue(out["total_goals"])
+        entry = out["total_goals"][0]
+        self.assertEqual(entry["team"], entry["player"])
+        self.assertIsNotNone(entry["n"])
+        self.assertGreaterEqual(entry["n"], 1)
 
 
 if __name__ == "__main__":

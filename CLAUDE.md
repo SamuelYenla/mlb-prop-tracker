@@ -546,6 +546,39 @@ league's own town/suffix-based coding convention for every other club).
   The Odds API's public docs) — treat the odds/edge path for all 3 as unverified until checked
   against a real response.
 
+## Soccer HUB: Total Goals Over/Under (real, not fabricated; recorded 2026-09-16 build)
+
+**One-line model addition, no new pipeline.** Total goals in a match = `home_exp + away_exp`
+— the sum of two independent Poisson variables is itself Poisson with the combined mean, an
+exact consequence of this module's own already-documented independence assumption (`core.py`'s
+module docstring), not a new approximation. `checklist.py`'s `evaluate_match_props` computes
+this sum inline (no new `Bundle` state, no new fetch) and feeds it straight into
+`common.poisson.best_threshold` — the exact same N+-threshold pattern Corners and every
+per-player Poisson prop in this project already use, rather than inventing a "closest-to-fair
+line" search the way `asian_handicap_best_line` needed (that prop is a spread with two-sided
+lines; this one is an ordinary count stat with a natural threshold).
+
+**Team-only, unlike Corners.** `team`/`player` are both the matchup string (no individual to
+name) — same shape as BTTS/Either-to-Score, and unlike those two, `total_goals` was put in
+`TEAM_ONLY_PROPS` from the start so it renders as one clean line instead of a redundant
+"matchup: matchup" (Corners has the same team==player shape but was never added to
+`TEAM_ONLY_PROPS` — a pre-existing cosmetic quirk in Corners, left alone here since fixing it
+wasn't part of this addition).
+
+**`core.total_goals_tier`'s cutoffs are computed, not pulled from real data** — centered on
+~2.6 combined expected goals (two exactly-average teams, each contributing the neutral
+`league_averages()` fallback of 1.3), same "provisional until real data accumulates" honesty
+as every other first-build tier in this module.
+
+**Odds API wiring is UNVERIFIED live**, same caveat as Corners/Either-to-Score-First got on
+2026-09-15: `totals` is a real, documented market key (confirmed via The Odds API's public
+betting-markets docs, and it's their single most standard game-total key — used identically
+across every sport they cover) but no `ODDS_API_KEY` was available in this environment to
+confirm its actual response shape. It reuses the exact same `{point, price}` Over/Under
+parsing branch Corners already has in `odds.py` (generalized to take either market's prop
+key) — if that shape turns out to be wrong for one of these two markets, it's wrong for both,
+so the first real `--odds` pull against either should double as verification for the other.
+
 ## Simulations (Monte Carlo; recorded 2026-09-11 build)
 `--simulate` (plus `--sim-trials`, default 10,000) runs a Monte Carlo batch alongside the
 closed-form model and attaches a plain-English narrative to each pick — see `common/

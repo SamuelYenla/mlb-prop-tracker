@@ -53,6 +53,7 @@ PROP_LABEL = {
     "double_chance": "Double Chance", "corners": "Total Corners", "either_to_assist": "Either to Assist",
     "either_to_score_first": "Either to Score First", "either_to_score": "Either Team to Score",
     "goal_method": "Goal Method (First Goal)", "asian_handicap": "Asian Handicap", "sgp": "Same Game Parlay",
+    "total_goals": "Total Goals",  # -- added 2026-09-16, see core.py's total_goals_tier docstring
 }
 MIN_STARTS = 3  # early-season floor -- most leagues have only played 2-4 games as of this build
 CORNERS_SAMPLE_GAMES = 10  # each team's own last-N completed matches sampled for corner rate --
@@ -389,6 +390,42 @@ def evaluate_match_props(b: Bundle, game: dict, prop_keys: list[str], out: dict)
                 sgp_candidates.append((f"BTTS Yes ({matchup})", (lambda h, a: h >= 1 and a >= 1), prob))
             out["btts"].append(entry)
 
+    if "total_goals" in prop_keys:
+        # Total goals in the match = home_exp + away_exp (sum of two independent Poisson
+        # variables is itself Poisson with the combined mean -- see core.total_goals_tier).
+        # A genuine N+ threshold like corners, not a Yes/No pick -- reuses the exact
+        # best_threshold pattern every rate-based prop in this project already uses, just
+        # fed a match-level combined rate instead of a per-player one.
+        total_exp = home_exp + away_exp
+        tier = core.total_goals_tier(total_exp)
+        bt = best_threshold(total_exp)
+        if bt:
+            n, p_model = bt
+            props = b.props_for_game(home, away, ["total_goals"])
+            q = props.get((home, "total_goals")) if props else None
+            cons = consensus_line(q) if q else None
+            edge_pts = None
+            book_extra = {}
+            if cons and cons.get("line") is not None:
+                e = edge(total_exp, cons["line"], cons["fair_over_prob"])
+                edge_pts = e["edge_pts"]
+                book_extra = {"book_line": cons["line"], "p_book": cons["fair_over_prob"],
+                              "edge_pts": edge_pts, "books": cons["books"]}
+            total, verd = scoring.score(tier, core.edge_factor(edge_pts, trusted))
+            if verd != "Pass":
+                entry = {"team": matchup, "player": matchup, "verdict": verd, "total": total, "tier": tier,
+                         "note": note, "player_id": None, "team_abbr": home, "opp_abbr": away,
+                         "game_time_utc": game.get("time_utc"), "venue": game.get("venue"), "matchup": matchup,
+                         "headshot": None, "n": n, "p_model": p_model}
+                entry.update(book_extra)
+                sim_hits = (sum(cnt for (h, a), cnt in sim["scorelines"].items() if h + a >= n)
+                            if sim else 0)
+                _attach_simulation(entry, sim, sim_hits, f"{n}+ Total Goals")
+                if verd == "Strong Play":
+                    sgp_candidates.append((f"{n}+ Total Goals ({matchup})",
+                                            (lambda h, a, N=n: h + a >= N), p_model))
+                out["total_goals"].append(entry)
+
     if "double_chance" in prop_keys:
         # Pure combination of the SAME 3-way probabilities computed above -- no new model.
         # Model-only for now, deliberately: The Odds API has a real "double_chance" market
@@ -605,7 +642,8 @@ def evaluate(args):
                               "either_to_assist", "either_to_score_first")]
     match_props = [pk for pk in args.props
                    if pk in ("match_result", "btts", "correct_score", "ml",
-                             "double_chance", "either_to_score", "asian_handicap", "sgp")]
+                             "double_chance", "either_to_score", "asian_handicap", "sgp",
+                             "total_goals")]
     corners_requested = "corners" in args.props
     goal_method_requested = "goal_method" in args.props
 

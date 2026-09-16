@@ -50,6 +50,15 @@ environment):
 Double Chance is NOT wired despite having a real market key too -- its outcomes aren't
 mutually exclusive and don't match either of the two patterns above; see
 sports/soccer/checklist.py's double_chance comment for why it's deferred rather than guessed.
+
+Added 2026-09-16, 1 more real market key: `totals` (match Total Goals Over/Under) -- a real,
+documented Odds API market key (confirmed via their public betting-markets docs), used the
+same way across every sport they cover (game total runs/points/goals) -- but this is its
+FIRST use anywhere in this codebase (MLB/NFL/CFB don't currently pull it either) and, like
+corners/either_to_score_first above, was NOT independently verified live against a real
+response (no ODDS_API_KEY in this environment). Same team/match-scoped {point, price}
+Over/Under outcome shape as `corners` -- parsed by the SAME branch below (generalized to
+take either market's `prop` key) rather than a duplicate code path.
 """
 from __future__ import annotations
 
@@ -74,8 +83,10 @@ MARKETS = {
     # -- added 2026-09-15, unverified live -- see module docstring --
     "corners": "alternate_totals_corners",
     "either_to_score_first": "player_first_goal_scorer",
+    # -- added 2026-09-16, unverified live -- see module docstring --
+    "total_goals": "totals",
 }
-TEAM_MARKETS = {"match_result", "btts", "correct_score", "corners"}
+TEAM_MARKETS = {"match_result", "btts", "correct_score", "corners", "total_goals"}
 NO_DEVIG_MARKETS = {"goalscorer", "either_to_score_first"}
 CACHE_DIR = Path(os.environ.get("SOCCER_CACHE_DIR", ".cache"))
 
@@ -232,10 +243,11 @@ def parse_event_props(data: dict, league: str) -> dict:
                     out.setdefault((pname, prop), []).append({"book": book, "price": o.get("price")})
                 continue
 
-            if prop == "corners":
+            if prop in ("corners", "total_goals"):
                 # Team/match-level Over/Under, not player-level -- same {line, over_price,
                 # under_price} shape the generic player branch below builds, keyed by
-                # (home_abbr, "corners") instead of a player name (see module docstring).
+                # (home_abbr, prop) instead of a player name (see module docstring). Shared
+                # branch for both markets -- identical outcome shape, only the market key differs.
                 if not home_abbr:
                     continue
                 by_line: dict = {}
@@ -248,7 +260,7 @@ def parse_event_props(data: dict, league: str) -> dict:
                     elif side == "under":
                         d["under_price"] = o.get("price")
                 for d in by_line.values():
-                    out.setdefault((home_abbr, "corners"), []).append(d)
+                    out.setdefault((home_abbr, prop), []).append(d)
                 continue
 
             # standard player Over/Under line market (goals, assists, shots)

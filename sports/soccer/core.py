@@ -58,7 +58,7 @@ NO_THRESHOLD_PROPS = {
 }
 TEAM_ONLY_PROPS = {
     "match_result", "btts", "ml", "double_chance", "either_to_score", "asian_handicap",
-    "goal_method",
+    "goal_method", "total_goals",
 }
 # "sgp" is deliberately NOT in TEAM_ONLY_PROPS -- its `team` field is just the matchup, but
 # the actual pick identity (which 2 legs got combined) lives in `player`, same reason
@@ -310,6 +310,21 @@ def asian_handicap_tier(cover_prob: float) -> str:
     return "Modest"
 
 
+# ---------------- Total Goals (match-level, added 2026-09-16) ----------------
+def total_goals_tier(total_exp: float) -> str:
+    # Total goals in a match = home_exp + away_exp -- the sum of two independent Poisson
+    # variables is itself Poisson with the combined mean (exact, given this module's own
+    # documented independence assumption above -- not a new approximation). Two exactly-
+    # average teams each contribute the neutral league_averages() fallback of 1.3 goals,
+    # so ~2.6 combined -- "Average" is centered there, same calibration style as
+    # match_result_tier/btts_tier above.
+    if total_exp >= 3.4: return "Elite"
+    if total_exp >= 3.0: return "Strong"
+    if total_exp >= 2.6: return "Above Average"
+    if total_exp >= 2.2: return "Average"
+    return "Modest"
+
+
 CORNERS_MIN_SAMPLE_GAMES = 3  # below this many completed games with usable corner data for
 # BOTH teams, treat as insufficient sample (same "don't score off 1-2 data points" floor
 # every other rate-based prop in this project already enforces, just proportionally lower
@@ -382,6 +397,7 @@ TIER_FN = {
     # in this codebase's data (same honesty as goalscorer reusing goals_tier one line above).
     "double_chance": double_chance_tier, "either_to_score": either_to_score_tier,
     "asian_handicap": asian_handicap_tier, "corners": corners_tier, "goal_method": goal_method_tier,
+    "total_goals": total_goals_tier,
 }
 
 

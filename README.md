@@ -5,10 +5,11 @@ Home Run, Laser, Moonshot, and pitcher Strikeouts — with a hard injury gate, l
 edge, and Statcast. **NFL** and **CFB** are live too, plugging into the same shared `common/` core
 (scoring, injury gate, odds math, weather) that MLB was refactored onto. **Soccer** is a 25-league
 "Soccer HUB" (`--sport soccer --league <key>`) with its own goal-expectancy model powering Match
-Result, Both Teams to Score, Correct Score, Double Chance, Either Team to Score, and Asian
-Handicap, plus a real Monte Carlo Same Game Parlay and a match-level Corners/Goal-Method data
-pipeline, alongside the usual per-player Goals/Assists/Shots/Anytime Goalscorer/Either-to-
-Assist/Either-to-Score-First props -- see CLAUDE.md's "Soccer HUB" section for the full rundown.
+Result, Both Teams to Score, Correct Score, Double Chance, Either Team to Score, Asian
+Handicap, and Total Goals Over/Under, plus a real Monte Carlo Same Game Parlay and a
+match-level Corners/Goal-Method data pipeline, alongside the usual per-player Goals/Assists/
+Shots/Anytime Goalscorer/Either-to-Assist/Either-to-Score-First props -- see CLAUDE.md's
+"Soccer HUB" section for the full rundown.
 **NHL** is live too — Goals/Assists/Points/Shots on Goal/Blocked Shots/Power Play Points/
 Anytime Goalscorer for skaters, Saves for goalies, plus Moneyline and a real structured-field
 Goal Method prop (by shot type, not text classification) — the one sport in this build that
@@ -147,7 +148,7 @@ Athletics: Nick Kurtz -- 60-Day IL -- Strained thumb (right) | MLB roster status
 | Laser / Moonshot shares | Baseball Savant Statcast CSV | No | One pull per player per day, 1s delay. |
 | Soccer schedule, rosters, standings, season stats | ESPN's hidden API (`site.api.espn.com`, per-league) | No | 25 leagues, `sports/soccer/espn_api.py`. No usable soccer injury data (see below). |
 | Soccer injury feed | RotoWire soccer injury news | No | One fetch covers every league it lists, not just this build's 25 — league-scoped after the fact. |
-| Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 25 leagues covered — Leagues Cup and the 11 leagues added 2026-09-15 have none confirmed yet (documented gap, pending live verification once a key exists). |
+| Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 25 leagues covered — Leagues Cup and the 11 leagues added 2026-09-15 have none confirmed yet (documented gap, pending live verification once a key exists). Total Goals (`totals`, added 2026-09-16) is a real, documented market key but its response shape was NOT independently verified live in this environment — same caveat as Corners'/Either-to-Score-First's own unverified wiring. |
 | Soccer corner counts (Corners prop) | ESPN's per-match boxscore (`wonCorners`) | No | A team's own last 10 completed games, fetched per team — the one soccer data pull that costs API calls proportional to games played, not one call per run. |
 | Soccer first-goal method (Goal Method prop) | ESPN's per-goal commentary text, keyword-classified | No | League-scoped, pooled across today's playing teams' recent matches — not match-specific; see CLAUDE.md. |
 | NHL schedule, rosters, season stats, standings | NHL.com's own API (`api-web.nhle.com`) | No | The one sport that does NOT use ESPN — deliberate, verified better fit; see CLAUDE.md. |
