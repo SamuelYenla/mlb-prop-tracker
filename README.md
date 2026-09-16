@@ -9,6 +9,12 @@ Result, Both Teams to Score, Correct Score, Double Chance, Either Team to Score,
 Handicap, plus a real Monte Carlo Same Game Parlay and a match-level Corners/Goal-Method data
 pipeline, alongside the usual per-player Goals/Assists/Shots/Anytime Goalscorer/Either-to-
 Assist/Either-to-Score-First props -- see CLAUDE.md's "Soccer HUB" section for the full rundown.
+**NHL** is live too — Goals/Assists/Points/Shots on Goal/Blocked Shots/Power Play Points/
+Anytime Goalscorer for skaters, Saves for goalies, plus Moneyline and a real structured-field
+Goal Method prop (by shot type, not text classification) — the one sport in this build that
+deliberately does NOT use ESPN, sourcing schedule/roster/stats straight from NHL.com's own
+API instead (a real, verified, better fit for this project — see CLAUDE.md's "NHL — known
+limitations" section for why and what's still unverified).
 
 Built from a claude.ai project where the two biggest sources of error were (1) injured players
 slipping through manual research and (2) hand-transcribed stat tables. Both are now handled in code.
@@ -63,6 +69,9 @@ python run_checklist.py --sport soccer --props match_result btts correct_score -
     # adds a Monte Carlo batch (10,000 trials by default, --sim-trials to change it) and a
     # plain-English narrative per pick -- see CLAUDE.md's "Simulations" section. Soccer's
     # match-level props only for now; other sports print a one-time warning and ignore it.
+
+python run_checklist.py --sport nhl --teams DAL BUF \
+    --props goals assists points shots_on_goal goalscorer saves power_play_points blocked_shots goal_method ml --odds
 ```
 
 Or in Claude Code: `/prop-checklist run tonight for the Yankees and Dodgers with odds`.
@@ -141,6 +150,11 @@ Athletics: Nick Kurtz -- 60-Day IL -- Strained thumb (right) | MLB roster status
 | Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 25 leagues covered — Leagues Cup and the 11 leagues added 2026-09-15 have none confirmed yet (documented gap, pending live verification once a key exists). |
 | Soccer corner counts (Corners prop) | ESPN's per-match boxscore (`wonCorners`) | No | A team's own last 10 completed games, fetched per team — the one soccer data pull that costs API calls proportional to games played, not one call per run. |
 | Soccer first-goal method (Goal Method prop) | ESPN's per-goal commentary text, keyword-classified | No | League-scoped, pooled across today's playing teams' recent matches — not match-specific; see CLAUDE.md. |
+| NHL schedule, rosters, season stats, standings | NHL.com's own API (`api-web.nhle.com`) | No | The one sport that does NOT use ESPN — deliberate, verified better fit; see CLAUDE.md. |
+| NHL blocked shots (per player, no season aggregate) | NHL.com per-game boxscore | No | A player's own last 10 completed team games, fetched per player — same cost profile as Soccer's Corners prop. |
+| NHL goal method (by shot type) | NHL.com per-goal play-by-play `shotType` field | No | Real structured field, not text-classified — pooled across today's playing teams' recent games, not match-specific. |
+| NHL injury feed | RotoWire hockey injury news | No | Free-text injury type, no status code — CFB-tier keyword matching, not soccer's cleaner code-based check. |
+| NHL posted lines → edge | The Odds API (`icehockey_nhl`) | **Yes** | Market keys confirmed via public docs only — book-coverage depth and goalscorer's devig shape are unverified until a key is used live. |
 
 Scraping etiquette: FanGraphs and Baseball Savant are pulled once per run with an identifying
 User-Agent and on-disk caching. Don't loop these interactively.
@@ -167,6 +181,12 @@ sports/soccer/        25-league Soccer HUB, league-parameterized throughout: lea
                        injuries.py (RotoWire, league-scoped
                        inside InjuryGate not by pre-filtering -- see CLAUDE.md), odds.py,
                        core.py (the goal-expectancy model), checklist.py
+sports/nhl/           everything NHL-specific -- the one sport that does NOT use ESPN:
+                       teams.py (32 teams, real ids pulled live), nhl_api.py (NHL.com's own
+                       api-web.nhle.com -- see CLAUDE.md for why), injuries.py (RotoWire,
+                       CFB-style free-text keyword matching, team resolved via the feed's own
+                       logo alt attribute, not name text), odds.py, core.py (goalies evaluated
+                       separately from skaters, like MLB's pitcher/hitter split), checklist.py
 build/                Excel workbook builders (HR, K, Hits/HRR) + recalc.py -- MLB-only, self-contained
 .claude/skills/       /prop-checklist, /hr-tracker, /k-tracker, /hits-tracker
 tests/common/         tests for the shared core (synthetic sources, no live sport data)

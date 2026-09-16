@@ -23,6 +23,8 @@ from sports.mlb import teams as mlb_teams
 from sports.mlb.checklist import PROP_LABEL as MLB_PROP_LABEL
 from sports.nfl import teams as nfl_teams
 from sports.nfl.checklist import PROP_LABEL as NFL_PROP_LABEL
+from sports.nhl import teams as nhl_teams
+from sports.nhl.checklist import PROP_LABEL as NHL_PROP_LABEL
 from sports.soccer import teams as soccer_teams
 from sports.soccer.checklist import PROP_LABEL as SOCCER_PROP_LABEL
 from sports.soccer.leagues import LEAGUES
@@ -61,6 +63,15 @@ def cfb_logo_map():
             for abbr, tid in cfb_teams.ESPN_TEAM_ID.items()}
 
 
+def nhl_logo_map():
+    # NHL.com's own API embeds real logo URLs directly in every schedule/standings response
+    # (confirmed live: Toronto -> assets.nhle.com/logos/nhl/svg/TOR_light.svg, Dallas ->
+    # .../DAL_light.svg) -- a plain string format off the abbreviation, no per-team lookup
+    # table or extra network call needed, unlike every other sport's numeric-id-keyed CDN.
+    return {abbr: f"https://assets.nhle.com/logos/nhl/svg/{abbr}_light.svg"
+            for abbr in nhl_teams.FULL_NAMES}
+
+
 def soccer_logo_map(league: str) -> dict:
     """{abbr: logo url}, scoped to ONE league -- team abbreviations collide a lot across the
     14-league Soccer HUB (75 real collisions found live, e.g. "MON" is a different actual
@@ -96,6 +107,9 @@ def todays_games(sport: str, date_str: str, league: str | None = None) -> list[d
         if sport == "soccer":
             from sports.soccer import espn_api
             return espn_api.get_schedule(date_str, league or SPORTS["soccer"]["league_default"])
+        if sport == "nhl":
+            from sports.nhl import nhl_api
+            return nhl_api.get_schedule(date_str)
     except Exception:
         return None
     return None
@@ -161,6 +175,17 @@ SPORTS = {
         "supports_offline": False,
         "supports_simulate": False,
         "logo_map": cfb_logo_map,
+    },
+    "nhl": {
+        "label": "NHL",
+        "team_choices": sorted(nhl_teams.FULL_NAMES.items(), key=lambda kv: kv[1]),
+        "prop_choices": list(NHL_PROP_LABEL.items()),
+        "default_props": ["goals", "assists", "points"],
+        "season_default": int(os.environ.get("NHL_SEASON", "2025")),
+        "supports_statcast": False,
+        "supports_offline": False,
+        "supports_simulate": False,
+        "logo_map": nhl_logo_map,
     },
     "soccer": {
         "label": "Soccer",

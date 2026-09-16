@@ -24,7 +24,7 @@ import requests  # noqa: E402
 from common import weather as common_weather  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--sport", choices=["mlb", "nfl", "cfb", "soccer"], default="mlb")
+ap.add_argument("--sport", choices=["mlb", "nfl", "cfb", "nhl", "soccer"], default="mlb")
 ap.add_argument("--league", default="epl", help="soccer only -- one of the 25 Soccer HUB leagues (default: epl)")
 args = ap.parse_args()
 
@@ -135,6 +135,52 @@ elif args.sport == "cfb":
     print("[note] CFB has only one confirmed injury source (RotoWire, not ESPN -- ESPN has no "
           "usable CFB injury data), no weather integration, and provisional/uncalibrated tier "
           "cutoffs -- see CLAUDE.md's CFB limitations section.")
+
+elif args.sport == "nhl":
+    from sports.nhl import injuries, nhl_api, odds
+
+    season = int(os.environ.get("NHL_SEASON", "2025"))
+    season_key = season * 10000 + (season + 1)
+
+    check("NHL.com: schedule", lambda: f"{len(nhl_api.get_schedule(today))} games on {today}")
+    roster = nhl_api.get_team_roster("TOR")
+    check("NHL.com: roster (Maple Leafs)", lambda: f"{len(roster)} players")
+
+    club_stats = nhl_api.get_club_stats("TOR", season_key)
+
+    def _skater_check():
+        skater = next((p for p in roster if p["bucket"] in ("F", "D") and p["player_id"] in club_stats["skaters"]), None)
+        if not skater:
+            raise RuntimeError("no skater with a club-stats row found on this roster")
+        return f"{skater['name']} ({skater['player_id']}) season {season}-{season+1}: {club_stats['skaters'][skater['player_id']]}"
+
+    check("NHL.com: club-stats (skaters)", _skater_check)
+
+    def _goalie_check():
+        goalie = next((p for p in roster if p["bucket"] == "G" and p["player_id"] in club_stats["goalies"]), None)
+        if not goalie:
+            raise RuntimeError("no goalie with a club-stats row found on this roster")
+        return f"{goalie['name']} ({goalie['player_id']}) season {season}-{season+1}: {club_stats['goalies'][goalie['player_id']]}"
+
+    check("NHL.com: club-stats (goalies)", _goalie_check)
+
+    def _pp_points_check():
+        skater = next((p for p in roster if p["bucket"] in ("F", "D") and p["player_id"] in club_stats["skaters"]), None)
+        if not skater:
+            raise RuntimeError("no skater available to sample power-play points for")
+        pp = nhl_api.get_power_play_points(skater["player_id"])
+        return f"{skater['name']} ({skater['player_id']}) power play points: {pp}"
+
+    check("NHL.com: player landing (power play points)", _pp_points_check)
+    check("NHL.com: standings (moneyline)", lambda: f"{len(nhl_api.get_standings())} teams")
+    check("RotoWire: NHL injury feed", lambda: f"{len(injuries.parse_rotowire_injuries(injuries.get_rotowire_injuries_html()))} blocked entries")
+    check("The Odds API: events + quota", _odds_check(odds.BASE, odds.SPORT, "NHL"))
+    print("[note] NHL uses NHL.com's own official API instead of ESPN (a deliberate choice, "
+          "see sports/nhl/nhl_api.py) -- has only one confirmed injury source (RotoWire, "
+          "free-text, CFB-tier precision), no weather integration, provisional/uncalibrated "
+          "tier cutoffs (2026-27 season hasn't started as of this build), an UNVERIFIED "
+          "goalscorer devig assumption, and UNVERIFIED Odds-API player-name matching -- see "
+          "CLAUDE.md's NHL limitations section.")
 
 else:  # soccer
     from sports.soccer import espn_api, injuries, odds

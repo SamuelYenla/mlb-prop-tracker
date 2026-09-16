@@ -205,6 +205,95 @@ without Statcast data (the script won't). Say plainly which optional pulls were 
   (see NFL's limitations above); `common/weather.py`'s venue-dict design still means adding a
   CFB venue table later needs no changes to `common/`.
 
+## NHL — known limitations (real, not fabricated; recorded 2026-09-15/16 build)
+
+**Deliberately does NOT use ESPN — the one sport in this build that doesn't.** Every other
+sport here pulls schedule/roster/stats from ESPN's hidden API; NHL uses NHL.com's own
+official API (`api-web.nhle.com` for game/player/team data, `api.nhle.com/stats/rest` for the
+historical team-id lookup) instead. This was verified live to be a genuinely better fit, not
+a stylistic preference: one call per team (`club-stats`) returns EVERY skater's AND goalie's
+full season line (every other sport needs a per-player call), real logo URLs are already
+embedded in schedule/standings responses (no CDN-pattern guessing), and — the concrete reason
+this matters — ESPN's own NHL `stats` endpoint has a field literally named `shootoutGoals`
+labeled `"SOG"`, which reads exactly like "shots on goal" and isn't; NHL.com's own API just
+calls the real shots field `shots`, with no equivalent landmine found anywhere in this build.
+`sports/nhl/nhl_api.py`'s module docstring has the full endpoint-by-endpoint verification.
+
+**Blocked Shots has no season aggregate anywhere** (checked `club-stats`, the per-player
+landing page, and the per-player game-log endpoint — none carry it) — the only place it
+exists is the full per-game boxscore. `Bundle.player_blocked_shots_rate` fetches a player's
+own last `BLOCKED_SHOTS_SAMPLE_GAMES` (10) completed team games' boxscores individually — the
+same real cost profile Soccer's Corners prop already established (a per-game field with no
+season aggregate, API calls proportional to games played, not one call per run). Below
+`BLOCKED_SHOTS_MIN_SAMPLE_GAMES` (3) real appearances, the prop is skipped for that player
+entirely, never estimated from 1-2 games.
+
+**Goal Method is a real structured-field read, not text classification** — unlike Soccer's
+build (which had to keyword-match free-text commentary), NHL.com's own play-by-play carries a
+real `details.shotType` field per goal (live-verified values: `"wrist"`, `"slap"`, `"snap"`,
+`"deflected"` — more real hockey shot types like `"backhand"`/`"tip-in"`/`"wraparound"` are
+plausible and not hardcoded against, since `core.goal_method_probs` is open-ended over
+whatever the field actually contains). Same pooling design as Soccer's Goal Method though:
+`Bundle.league_goal_shot_type_counts` pools real per-game reads across today's playing teams'
+own recent completed games into ONE shared distribution for the whole slate (not
+match-specific) — a single game's goals are still too small a categorical sample on their own,
+even in a higher-scoring sport than soccer. Below `GOAL_METHOD_MIN_SAMPLE` (15) total
+classified goals, nothing is reported.
+
+**Goalscorer's book-line devig treatment is ADAPTIVE, not a hardcoded assumption** — real,
+confirmed divergence in this codebase already: NFL's `player_anytime_td` market is genuinely
+two-sided (both a Yes and a No price), while Soccer's `player_goal_scorer_anytime` is
+one-sided (no paired No price at all). Which shape NHL's `player_goal_scorer_anytime` actually
+has was NOT checked (no `ODDS_API_KEY` was available in this environment to pull a real
+authenticated response). Rather than guess, `evaluate_skaters` checks at evaluation time
+whether a real `no_price` came back in the pulled quotes: devigs normally via
+`consensus_yesno` if so, falls back to Soccer's raw-implied `not_devigged` approach if not.
+Correct either way — but book-coverage depth for every NHL market (how many books actually
+price it) is also unverified, same "public docs only, no live authenticated pull" caveat.
+
+**Tier cutoffs are provisional, and there is no current-season sample at all yet** — worse
+than NFL's original situation (which at least had a usable prior season from day one), same
+as CFB's. As of this build, the 2026-27 season hadn't started (`standings/now` redirects to a
+2026-04-17 date — the END of the prior season). `NHL_SEASON` defaults to the last completed
+season until 2026-27 games accumulate; recalibrate the real, order-of-magnitude benchmarks in
+`sports/nhl/core.py` once they do. **Matchup/recent-form factors are stubbed at 0** (CFB's
+posture, not NFL's later-added real-EPA one) — no NHL analog to nflverse's per-play data has
+been identified or scoped; `--form` prints a no-op warning.
+
+**Skater props are position-uniform (F and D alike), unlike NFL's per-prop position table** —
+a defenseman scoring goals/points/shots is normal hockey, just lower-rate on average, and the
+tier function already discounts that; `RELEVANT_POSITIONS` deliberately has no per-prop
+position restriction the way NFL's QB-only/RB-WR-only table does. Goalies never go through
+this table at all — they get their own `evaluate_goalies`, the same way MLB's probable
+pitcher is evaluated separately from its hitter loop, not via a position filter on a shared one.
+
+**RotoWire's hockey injury markup diverges from CFB's/Soccer's real markup in one way, and
+diverges usefully in another.** `rotowire.com/hockey/injury-report.php` is JS-rendered and
+returns zero parseable rows — the working URL is `rotowire.com/hockey/news.php?view=injuries`.
+Unlike CFB's page, hockey's `news-update__pos` team name is plain text, not wrapped in a link
+— CFB's exact regex matches zero real hockey rows. Team resolution here instead uses the
+injury entry's own team-logo `alt` attribute (`<img class="news-update__logo" ... alt="PHI">`)
+— verified live across 25 real entries, every one matched `teams.py`'s canonical abbreviations
+directly, a more reliable source than parsing team-name text would have been and one that
+needed zero alias-table work. The injury-type field itself is still free text (Upper Body/
+Undisclosed/Illness/...), no structured status code — same CFB-tier keyword-matching caution
+applies, with two hockey-specific additions to `_BLOCKING_PHRASES` (`"on ir"`, `"placed on
+ltir"`) CFB's list had no reason to include.
+
+**Borrowed, unverified Pythagorean exponent.** `PYTHAGOREAN_EXPONENT = 2.37` in
+`sports/nhl/core.py` is NFL's Football Outsiders figure, borrowed as an explicit placeholder —
+no independently verified/cited hockey-specific exponent was found during this build (real
+sabermetric literature likely has one; find and cite it as real follow-up work, don't invent
+a decimal without a source).
+
+**ESPN's plain-default-UA requirement does not apply here and was never assumed to** — NHL
+doesn't use ESPN at all, so that finding is moot for this sport; whether NHL.com's own API
+cares about UA strings was not independently tested (every live pull during this build used
+a bare `requests` call with no special headers and worked).
+
+**No `--offline` mode, no weather** — hockey is indoor, arguably a non-issue rather than a
+gap, but stated plainly for consistency with every other sport's limitations section.
+
 ## Soccer HUB (real, not fabricated; recorded 2026-09-04 build)
 14 leagues via `--league` (`sports/soccer/leagues.py`'s `LEAGUES` registry): epl, la_liga,
 ligue_1, serie_a, bundesliga, mls, liga_mx, championship, leagues_cup, champions_league,
