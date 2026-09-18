@@ -16,7 +16,8 @@
     'pass_yds': '🏈', 'pass_td': '🏈', 'int': '🛡️', 'rush_yds': '🏃', 'rush_td': '🏃',
     'rec_yds': '🙌', 'rec': '🙌', 'rec_td': '🙌', 'anytime_td': '🔥',
     'goals': '⚽', 'assists': '🎯', 'shots': '⚽', 'goalscorer': '🔥',
-    'match_result': '🏆', 'btts': '⚽', 'correct_score': '🎯'
+    'match_result': '🏆', 'btts': '⚽', 'correct_score': '🎯',
+    'total_games': '🎾'
   } %}
 
   <!-- ================= HEADER ================= -->
@@ -39,12 +40,16 @@
     </nav>
 
     <div class="today-strip">
-      <label class="today-date-field">
+      <label class="today-date-field" title="{{ 'Tennis has no per-date schedule -- it always shows whichever ATP/WTA matches are currently active' if fv.sport == 'tennis' }}">
         <span class="visually-hidden">Date</span>
-        <select name="date" id="date-input" form="run-form" class="today-date-select" {% if fv.offline %}disabled{% endif %}>
-          {% for d, label in date_options %}
-            <option value="{{ d }}" {% if d == fv.date %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
+        <select name="date" id="date-input" form="run-form" class="today-date-select" {% if fv.offline or fv.sport == 'tennis' %}disabled{% endif %}>
+          {% if fv.sport == 'tennis' %}
+            <option value="{{ fv.date }}" selected>Currently active</option>
+          {% else %}
+            {% for d, label in date_options %}
+              <option value="{{ d }}" {% if d == fv.date %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          {% endif %}
         </select>
       </label>
       <div class="today-stat">
@@ -199,8 +204,9 @@
                     </div>
                   </div>
                 {% else %}
-                  <p class="empty-note">{{ 'No games scheduled for this date.' if schedule is not none else 'Schedule unavailable right now -- pick teams manually below.' }}</p>
+                  <p class="empty-note">{{ 'No tennis matches currently active.' if key == 'tennis' and schedule is not none else ('No games scheduled for this date.' if schedule is not none else 'Schedule unavailable right now -- pick teams manually below.') }}</p>
                 {% endif %}
+                {% if key != 'tennis' %}
                 <details class="team-fallback">
                   <summary>Or pick teams directly</summary>
                   <div class="team-picker-scroll">
@@ -214,6 +220,9 @@
                     </div>
                   </div>
                 </details>
+                {% else %}
+                  <p class="section-sub">Tennis has no team roster to filter by -- every currently active ATP/WTA match above is evaluated by default.</p>
+                {% endif %}
               {% else %}
                 {# inactive sport: keep its inputs present-but-disabled so switching sports client-side still works #}
                 {% if key == 'soccer' %}

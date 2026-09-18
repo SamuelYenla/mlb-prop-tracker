@@ -6,7 +6,10 @@ edge, and Statcast. **NFL** and **CFB** are live too, plugging into the same sha
 (scoring, injury gate, odds math, weather) that MLB was refactored onto. **Soccer** is a 14-league
 "Soccer HUB" (`--sport soccer --league <key>`) with its own goal-expectancy model powering Match
 Result, Both Teams to Score, and Correct Score alongside the usual per-player Goals/Assists/Shots/
-Anytime Goalscorer props.
+Anytime Goalscorer props. **Tennis** (`--sport tennis`) covers ATP + WTA with two match-level
+props (Match Winner, Total Games) powered by a real surface-adjusted Elo rating system, not a
+raw odds passthrough — see CLAUDE.md's Tennis section for its real, unusual scope limits
+(match-level props only, no injury gate exists for either tour) before trusting a pick.
 
 Built from a claude.ai project where the two biggest sources of error were (1) injured players
 slipping through manual research and (2) hand-transcribed stat tables. Both are now handled in code.
@@ -18,9 +21,10 @@ git clone <your repo> && cd mlb-prop-tracker
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 python3 -m pip install -r requirements.txt             # plain `pip` isn't always on PATH
 cp .env.example .env                                   # add your ODDS_API_KEY
-python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 151 tests, all offline
+python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 187 tests, all offline
 python check_setup.py                                  # hits every live MLB source once, reports OK/FAIL + Odds quota
 python run_checklist.py --offline --props hits hrr hr laser moonshot k --odds --statcast --form
+python -m sports.tennis.elo build                       # one-time: builds cached Elo ratings for Tennis (see below)
 ```
 
 Optional: install LibreOffice for pre-computed formula validation in the Excel builders
@@ -56,6 +60,7 @@ python run_checklist.py --sport cfb --teams ALA AUB --props pass_yds rush_yds re
 python run_checklist.py --sport mlb --props ml --odds   # moneyline (team-level, MLB/NFL/CFB)
 python run_checklist.py --sport soccer --league la_liga --teams VAL BAR \
     --props goals assists shots goalscorer match_result btts correct_score --odds
+python run_checklist.py --sport tennis --props ml total_games --odds   # ATP+WTA, whatever's active right now
 ```
 
 Or in Claude Code: `/prop-checklist run tonight for the Yankees and Dodgers with odds`.
@@ -90,7 +95,17 @@ between the two teams, with real dates/scores. Display-only, not fed into scorin
 sport caps how far back it looks (MLB/Soccer play often enough that this is always recent;
 NFL/CFB cap at 6 years since some pairs otherwise wouldn't have met in over a decade) — a
 genuinely infrequent pair correctly shows fewer than 5 meetings, or none, rather than
-reaching arbitrarily far into history. See CLAUDE.md's "Head-to-head" section.
+reaching arbitrarily far into history. See CLAUDE.md's "Head-to-head" section. (Tennis has no
+head-to-head display yet — its own real player-vs-player history is a real follow-up, not
+wired in for v1.)
+
+Tennis is a real departure from the other four: it needs `ODDS_API_KEY` even without `--odds`
+(The Odds API is the only live schedule source for tennis in this build, not just the edge
+source), has no injury gate at all (no injury/withdrawal feed exists for either tour), and
+its win-probability model is a surface-adjusted Elo rating calibrated offline from real
+historical match data (`python -m sports.tennis.elo build`, once, then periodically as new
+results accumulate) rather than the season-stats-driven models every other sport uses. See
+CLAUDE.md's "Tennis" section before trusting a pick.
 
 ### Web UI — "The Playbook Guy"
 
@@ -129,6 +144,9 @@ Athletics: Nick Kurtz -- 60-Day IL -- Strained thumb (right) | MLB roster status
 | Soccer schedule, rosters, standings, season stats | ESPN's hidden API (`site.api.espn.com`, per-league) | No | 14 leagues, `sports/soccer/espn_api.py`. No usable soccer injury data (see below). |
 | Soccer injury feed | RotoWire soccer injury news | No | One fetch covers every league it lists, not just this build's 14 — league-scoped after the fact. |
 | Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 14 leagues covered — Leagues Cup has none (documented gap). |
+| Tennis schedule AND posted lines | The Odds API (`tennis_atp_*`/`tennis_wta_*`, discovered dynamically) | **Yes, unconditionally** | The only live schedule source tennis has — required even without `--odds`. |
+| Tennis win-probability model | Offline Elo built from `github.com/Aneeshers/tennis-sackmann-archive` (CC BY-NC-SA 4.0) | No | Build once (`python -m sports.tennis.elo build`), re-run periodically. Not a live API. |
+| Tennis surface lookup (both tours) | BallDontLie (`api.balldontlie.io`, Free tier) | Optional | Real ATP+WTA surface data; tennis still runs (surface=None) without a key. 5 req/min free-tier cap. |
 
 Scraping etiquette: FanGraphs and Baseball Savant are pulled once per run with an identifying
 User-Agent and on-disk caching. Don't loop these interactively.
@@ -152,11 +170,16 @@ sports/soccer/        14-league Soccer HUB, league-parameterized throughout: lea
                        see CLAUDE.md), espn_api.py, injuries.py (RotoWire, league-scoped
                        inside InjuryGate not by pre-filtering -- see CLAUDE.md), odds.py,
                        core.py (the goal-expectancy model), checklist.py
+sports/tennis/        ATP+WTA, no teams.py (individual players, no roster) and no injury
+                       gate (see CLAUDE.md): odds.py (Odds API is the schedule source too --
+                       dynamic per-tournament sport_key discovery), elo.py (offline
+                       surface-adjusted Elo build + live lookup), balldontlie.py (real ATP+WTA
+                       tournament surface data, optional -- see CLAUDE.md), core.py, checklist.py
 build/                Excel workbook builders (HR, K, Hits/HRR) + recalc.py -- MLB-only, self-contained
 .claude/skills/       /prop-checklist, /hr-tracker, /k-tracker, /hits-tracker
 tests/common/         tests for the shared core (synthetic sources, no live sport data)
 tests/mlb/            MLB-specific tests + fixtures modeled on real API responses
-tests/nfl/, tests/cfb/, tests/soccer/  offline skeleton tests (synthetic payloads, no fixtures directory)
+tests/nfl/, tests/cfb/, tests/soccer/, tests/tennis/  offline skeleton tests (synthetic payloads, no fixtures directory)
 CLAUDE.md             always-loaded rules, output format, watchlist
 ```
 

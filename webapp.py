@@ -26,6 +26,7 @@ from sports.nfl.checklist import PROP_LABEL as NFL_PROP_LABEL
 from sports.soccer import teams as soccer_teams
 from sports.soccer.checklist import PROP_LABEL as SOCCER_PROP_LABEL
 from sports.soccer.leagues import LEAGUES
+from sports.tennis.checklist import PROP_LABEL as TENNIS_PROP_LABEL
 
 try:
     from dotenv import load_dotenv
@@ -96,6 +97,20 @@ def todays_games(sport: str, date_str: str, league: str | None = None) -> list[d
         if sport == "soccer":
             from sports.soccer import espn_api
             return espn_api.get_schedule(date_str, league or SPORTS["soccer"]["league_default"])
+        if sport == "tennis":
+            # Tennis has no per-date schedule pull (see sports/tennis/checklist.py's module
+            # docstring: The Odds API's currently-active tournaments/events ARE the schedule,
+            # not date-filterable the way every other sport's schedule is) -- date_str is
+            # ignored here on purpose, not a bug. Reuses the exact same free (unbilled)
+            # discovery calls Bundle itself makes, just ahead of a real run for the BUILD
+            # stage's preview cards.
+            from sports.tennis import odds as tennis_odds
+            games = []
+            for t in tennis_odds.get_active_tournaments():
+                for ev in tennis_odds.get_events(t["key"]):
+                    games.append({"home": ev["player_b"], "away": ev["player_a"],
+                                  "venue": t["title"], "time_utc": ev.get("commence")})
+            return games
     except Exception:
         return None
     return None
@@ -168,6 +183,21 @@ SPORTS = {
         "supports_offline": False,
         "logo_map": soccer_logo_map,
     },
+    "tennis": {
+        "label": "Tennis",
+        # No team roster to check against (individual players, a rotating tournament
+        # calendar, not a fixed set of teams) -- an empty flat list renders zero checkboxes
+        # in the existing generic non-soccer team-fallback markup, which degrades gracefully
+        # (see templates/index.html's "Or pick teams directly" block).
+        "team_choices": [],
+        "prop_choices": list(TENNIS_PROP_LABEL.items()),
+        "default_props": ["ml", "total_games"],
+        "season_default": 0,  # no season concept -- see sports/tennis/__init__.py's add_args
+        "supports_statcast": False,
+        "supports_offline": False,
+        "supports_season": False,
+        "logo_map": lambda: {},  # no team-logo CDN concept for individual players
+    },
 }
 
 
@@ -221,7 +251,7 @@ def build_argv(fv):
     if fv["teams"]:
         argv += ["--teams", *fv["teams"]]
     argv += ["--props", *fv["props"]]
-    if fv["season"]:
+    if fv["season"] and cfg.get("supports_season", True):
         argv += ["--season", str(fv["season"])]
     if fv["odds"]:
         argv.append("--odds")

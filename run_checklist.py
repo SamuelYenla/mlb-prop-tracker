@@ -31,8 +31,9 @@ from sports import cfb as cfb_sport  # noqa: E402
 from sports import mlb as mlb_sport  # noqa: E402
 from sports import nfl as nfl_sport  # noqa: E402
 from sports import soccer as soccer_sport  # noqa: E402
+from sports import tennis as tennis_sport  # noqa: E402
 
-SPORTS = {"mlb": mlb_sport, "nfl": nfl_sport, "cfb": cfb_sport, "soccer": soccer_sport}
+SPORTS = {"mlb": mlb_sport, "nfl": nfl_sport, "cfb": cfb_sport, "soccer": soccer_sport, "tennis": tennis_sport}
 
 
 def parse_args(argv=None):

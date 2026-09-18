@@ -16,9 +16,15 @@ League, Brazil Serie A, Argentina Primera División, Portugal Primeira Liga, Tur
 via a `--league` flag, with its own goal-expectancy model powering Goals/Assists/Shots on
 Target/Anytime Goalscorer plus three genuinely new team-level props (Match Result, Both Teams
 to Score, Correct Score) — see the Soccer HUB section below before trusting a pick, especially
-around Leagues Cup's missing odds coverage and goalscorer's un-devigged book price. None of
-this is a guarantee of anything; outcomes have real variance. Present picks as a structured
-starting point for the user's own judgment.
+around Leagues Cup's missing odds coverage and goalscorer's un-devigged book price. **Tennis**
+is live under `sports/tennis/` — ATP + WTA (Grand Slams included), two match-level props
+(Match Winner, Total Games) powered by a real surface-adjusted Elo rating system calibrated
+from Jeff Sackmann's open historical match data, not a raw odds passthrough — see the Tennis
+section below before trusting a pick, especially around its real scope limits (no per-player
+stat props, no injury/withdrawal source at all) and its unusual dependency on The Odds API
+for the schedule itself, not just `--odds` edge. None of this is a guarantee of anything;
+outcomes have real variance. Present picks as a structured starting point for the user's own
+judgment.
 
 ## Architecture
 - `common/` — sport-agnostic: Poisson math (`poisson.py`), continuous/Normal math for
@@ -32,18 +38,23 @@ starting point for the user's own judgment.
   `PROP_LABEL`, `add_args(parser)`, `finalize_args(args)`, `evaluate`, `build_report`,
   `print_report` — that's the interface `run_checklist.py`/`webapp.py`/`check_setup.py`
   dispatch against via `--sport`.
-- `sports/mlb/`, `sports/nfl/`, `sports/cfb/`, and `sports/soccer/` all exist. Web UI
-  (`webapp.py`) has a sport selector (tabs, not a dropdown) that reads a `SPORTS` registry
-  dict — adding a sport normally means adding an entry there plus one `sports/<sport>/`
-  package with `templates/index.html` needing no changes (it already loops the registry
-  generically). **Soccer is the one exception**: it's parameterized by an extra `league`
-  dimension (14 leagues, one `sports/soccer/` package, not 14 packages) that no other sport
-  has, so `sports/soccer/teams.py`'s `norm_team`/`team_display`/`espn_id` all take a `league`
-  argument, `sports/soccer/espn_api.py`'s and `odds.py`'s functions are all league-scoped,
-  `webapp.py`'s `team_choices` for soccer is `{league: [(abbr, name), ...]}` instead of a flat
-  list, and `templates/index.html` needed a genuinely new second selector level (a `<select>`
-  inside the soccer sport-block, plus an `applyLeague()` JS function layered under
-  `applySport()`) — see the Soccer HUB section below for the full list of real divergences.
+- `sports/mlb/`, `sports/nfl/`, `sports/cfb/`, `sports/soccer/`, and `sports/tennis/` all
+  exist. Web UI (`webapp.py`) has a sport selector (tabs, not a dropdown) that reads a
+  `SPORTS` registry dict — adding a sport normally means adding an entry there plus one
+  `sports/<sport>/` package with `templates/index.html` needing no changes (it already loops
+  the registry generically). **Soccer is one exception**: it's parameterized by an extra
+  `league` dimension (14 leagues, one `sports/soccer/` package, not 14 packages) that no other
+  sport has, so `sports/soccer/teams.py`'s `norm_team`/`team_display`/`espn_id` all take a
+  `league` argument, `sports/soccer/espn_api.py`'s and `odds.py`'s functions are all
+  league-scoped, `webapp.py`'s `team_choices` for soccer is `{league: [(abbr, name), ...]}`
+  instead of a flat list, and `templates/index.html` needed a genuinely new second selector
+  level (a `<select>` inside the soccer sport-block, plus an `applyLeague()` JS function
+  layered under `applySport()`) — see the Soccer HUB section below for the full list of real
+  divergences. **Tennis is the other**: no `teams.py` at all (individual players, not a
+  roster), no fixed schedule source independent of The Odds API, and no injury gate (see the
+  Tennis section below) — `webapp.py`'s `team_choices` for tennis is an empty list so the
+  existing generic non-soccer team-checkbox markup degrades gracefully instead of needing its
+  own new template branch.
 
 ## Start here
 - Primary entry point: `python run_checklist.py --sport mlb` (`--sport` defaults to `mlb`;
@@ -52,11 +63,15 @@ starting point for the user's own judgment.
   --props pass_yds rush_yds rec_yds anytime_td --odds`. Moneyline (MLB/NFL/CFB):
   `python run_checklist.py --sport mlb --props ml --odds`. Soccer (needs `--league`, defaults
   to `epl`): `python run_checklist.py --sport soccer --league la_liga --teams VAL BAR --props
-  goals assists shots goalscorer match_result btts correct_score --odds`. Web UI:
+  goals assists shots goalscorer match_result btts correct_score --odds`. Tennis (requires
+  `ODDS_API_KEY` even without `--odds` — see the Tennis section below):
+  `python run_checklist.py --sport tennis --props ml total_games --odds`. Web UI:
   `python webapp.py`. Workbook builders live in `build/` (MLB-only, self-contained, untouched
   by the multi-sport refactor).
 - Setup: `python3 -m pip install -r requirements.txt` (plain `pip` isn't always on PATH),
-  copy `.env.example` → `.env` (Odds API key). LibreOffice optional.
+  copy `.env.example` → `.env` (Odds API key). LibreOffice optional. Tennis also needs its
+  Elo ratings built once before first use: `python -m sports.tennis.elo build` (see the
+  Tennis section below) — re-run periodically as new results accumulate.
 - Tests: `python -m unittest discover -s tests -t . -p 'test_*.py' -v` — run them after
   touching anything in `common/` or `sports/`. (`-t .` matters: without it, `tests/common/`
   collides with the top-level `common/` package under bare discovery.)
@@ -100,10 +115,14 @@ without Statcast data (the script won't). Say plainly which optional pulls were 
    teams at that exact moment — a common, unremarkable state) look identical to a total
    source failure, incorrectly hard-raising a run for a league with zero current injuries.
    See the Soccer HUB section below.
-   **Moneyline (`ml`) and soccer's three match-level props (`match_result`, `btts`,
-   `correct_score`) are the deliberate exceptions to this rule** — they're team/match
-   outcomes, not individual player recommendations, so there's no player to verify against
-   IL/injury data in the first place. See the Moneyline and Soccer HUB sections below.
+   **Moneyline (`ml`), soccer's three match-level props (`match_result`, `btts`,
+   `correct_score`), and tennis's two props (`ml`, `total_games`) are the deliberate
+   exceptions to this rule** — they're team/match outcomes, not individual player
+   recommendations, so there's no player to verify against IL/injury data in the first place.
+   Tennis has no injury gate at all (not even a single-source one) — no injury/withdrawal
+   feed of any kind was found for either tour, a real, stronger gap than every other sport's
+   caveat, which is exactly why tennis's scope stops at match-level props for now. See the
+   Moneyline, Soccer HUB, and Tennis sections below.
 2. **Never hand-transcribe stats.** Pull from the MLB Stats API (or `pandas.read_html` on
    Baseball-Reference as fallback). Manual transcription dropped columns and mangled accented names.
 3. **Normalize team codes through `sports.mlb.teams.norm_team`** (WSH/WSN, SD/SDP, TB/TBR, KC/KCR,
@@ -442,6 +461,117 @@ raw ESPN abbreviations directly (no `norm_team` call), matching `parse_schedule`
 convention there — this module's alias-reconciliation problems are all cross-source
 (Odds API/RotoWire vs ESPN), not ESPN-internal.
 
+## Tennis (real, not fabricated; recorded 2026-09-18 build)
+ATP + WTA (Grand Slams included via The Odds API), two match-level props: `ml` (Match
+Winner) and `total_games` (Over/Under on the match's total games). Built after live research
+into all 7 sources the user named (ausopen.com/rolandgarros.com/wimbledon.com/usopen.org/
+atptour.com/wtatennis.com/itftennis.com) found none of them offer a usable public API path —
+see below for what was actually confirmed live and what this build uses instead.
+
+**Why none of the 7 named sources work directly**: the 4 Grand Slam sites are locked into an
+exclusive IBM SlamTracker/watsonx sponsorship (no public API). atptour.com returned 403
+Forbidden on every live probe (rankings page, live-scores page), even with a full browser
+User-Agent — active bot protection, not pursued further. itftennis.com's own structured API
+product is the World Tennis Number (WTN) system, aimed at recreational players and requiring
+an emailed credential request — not a fit for professional-tour props, so ITF/lower-tier
+events are OUT of scope, not merely deferred.
+
+**What this build actually uses instead, all live-verified**:
+- **The Odds API is the schedule source, not just the `--odds` edge source** — a real,
+  documented divergence from every other sport. No free live tennis schedule exists anywhere
+  this build found, so `sports/tennis/checklist.py`'s `Bundle` always calls
+  `odds.get_active_tournaments()`/`get_events()` regardless of `--odds`, and tennis requires
+  `ODDS_API_KEY` unconditionally (`sports/tennis/__init__.py`'s `finalize_args` raises a clear
+  error if it's missing, even without `--odds`). `--odds` still means what it means
+  everywhere else: it gates the separate, billed `get_event_props()` pull for real edge.
+- **Tennis has no stable sport_key, confirmed live** — The Odds API keys it per tournament
+  (`tennis_atp_us_open`, `tennis_wta_wimbledon`, ...; 45 known keys during this build's
+  research, only whichever tournament(s) are actually being played carrying `active: true` at
+  any moment — confirmed live: only `tennis_wta_guadalajara_open` was active the day this was
+  built). `sports/tennis/odds.py`'s `get_active_tournaments()` discovers this dynamically via
+  `/v4/sports` instead of a hardcoded constant. A tennis event's `home_team`/`away_team` are
+  the two PLAYER names directly (confirmed live) — this module calls them `player_a`/
+  `player_b` throughout, never `home`/`away` (there's no home/away in tennis).
+- **`h2h`/`totals` market shapes are inferred from established precedent, not re-verified
+  live this session** — a real, disclosed limitation: this account's Odds API quota was
+  exhausted mid-verification. `ml` follows the exact shape MLB's own `h2h` moneyline market
+  already uses live in this codebase (`outcomes[].name` = the entity's own name, no
+  `description`/`point`); `total_games` follows the same Over/Under + `point` + `price` shape
+  every other sport's totals-style market already uses. Re-verify both live the first time
+  the quota resets, before fully trusting a real edge number against them.
+- **Surface-adjusted Elo, calibrated from a real historical dataset, not invented math** —
+  see `sports/tennis/elo.py`'s module docstring for the full methodology (standard logistic
+  Elo, K=32, a separate rating per surface blended with the overall rating via a shrinkage
+  weight, same regression-to-the-mean idea as soccer's `team_strengths`). A REAL, live finding
+  this build: the original `JeffSackmann/tennis_atp`/`tennis_wta` GitHub repos are GONE
+  (confirmed live via `api.github.com/users/JeffSackmann` — exactly 1 public repo remains
+  today). A community archival mirror exists instead, current through 2026 and preserving the
+  same CC BY-NC-SA 4.0 (NonCommercial) license: `github.com/Aneeshers/tennis-sackmann-archive`
+  — this is what `elo.py` actually pulls from. Ratings are computed OFFLINE
+  (`python -m sports.tennis.elo build`) from the last 7 seasons of real match results and
+  cached to `.cache/tennis_elo/*.json`; the live pipeline only reads the cache. Re-run the
+  build periodically as new results accumulate — nothing does this automatically.
+  Sanity-checked live against real known rankings after building: top-10 ATP and WTA both
+  came out correct (Sinner/Alcaraz/Zverev/Djokovic; Sabalenka/Rybakina/Swiatek/Gauff) — but
+  also surfaced a real, known Elo-with-no-decay artifact (Ashleigh Barty, retired since 2022,
+  still rated #8 WTA) worth knowing about even though it's harmless in practice (never queried
+  for a player with no live match).
+- **Surface data for BOTH tours now comes from BallDontLie (`sports/tennis/balldontlie.py`),
+  added 2026-09-18** — this replaced an earlier WTA-only fix (a hidden `api.wtatennis.com`
+  endpoint, discovered by grepping WTA's rendered site HTML the same way ESPN's hidden
+  endpoints were found elsewhere in this project) that had no ATP equivalent at all, since
+  ATP's own site blocks scraping. Researched against 6 named providers (SportsDataIO,
+  Sportradar, The Odds API, BallDontLie, JeffSackmann's archive, Enetpulse) — SportsDataIO/
+  Sportradar/Enetpulse are all enterprise contact-sales products (~$500-1,000+/mo per
+  third-party estimates), not obtainable for a personal tool; BallDontLie is the one
+  genuinely self-serve option (published pricing, real free tier). **Confirmed live with the
+  user's real API key**: this key is Free tier only (`/players`/`/tournaments`/`/rankings`
+  return 200 for both `atp/v1/` and `wta/v1/`; `/matches`/`atp_race`/`match_stats`/
+  `player_career_stats`/`head_to_head`/`odds`/`odds/opening` all return 401 — those need a
+  paid All-Star ($9.99/mo/sport) or GOAT ($39.99/mo/sport) upgrade this key doesn't have, and
+  stay real, documented future work: live match tracking, real per-match serve/return stats
+  for the Elo model, a real head-to-head endpoint, and a second odds feed with opening lines
+  for line-movement detection). The Free tier's `/tournaments` endpoint carries a real
+  `surface` field for BOTH tours — confirmed live against 2025 season data matched to
+  real-world knowledge (Australian Open/Miami Open/Dubai correctly "Hard"; Rio Open/Argentina
+  Open/Chile Open correctly "Clay" — only team-format events like United Cup/Davis Cup show
+  `null`, a reasonable exception, not a data gap). `BALLDONTLIE_API_KEY` is optional, unlike
+  `ODDS_API_KEY` — every function in `balldontlie.py` degrades to `None`/`[]` if it's unset or
+  a call fails, so tennis still runs (with `surface=None`, same as before this fix) without
+  it. **Real, confirmed rate limit**: Free tier is 5 requests/minute — hit a live 429 after
+  ~12 rapid probe calls during this build. Every call is cached to disk with a 24h TTL; never
+  loop these live.
+
+**Scope decision: match-level props only (`ml`, `total_games`) for v1 — no per-player stat
+props (aces, double faults, etc.), and this is a real, structural gap, not a lighter version
+of every other sport's "single injury source" caveat.** No injury or withdrawal source of any
+kind was found for either tour — no ESPN-style structured feed, no RotoWire-style news page.
+Hard rule 1 means a per-player stat prop would need a verified injury/withdrawal gate before
+it could ship honestly. `ml`/`total_games` are match-level (same category as every other
+sport's moneyline/match_result — no individual player being recommended), so they need no
+injury gate, same reasoning as everywhere else that carve-out already applies. There's also
+no `teams.py` — tennis has no roster/team abstraction, just a rotating field of individual
+players — and no `--teams` flag; `--players` filters by player name instead, and
+`--tournament` narrows to one specific currently-active Odds API sport_key when more than one
+tournament is running (both optional; default is every currently active match).
+
+**A real edge_factor, not a stub, with a real trust gate** — same reachability fix already
+proven for soccer (`sports/tennis/core.py`'s `edge_factor`, `TRUSTED_MATCH_COUNT = 20`).
+Tennis's real trust signal is each player's own total Elo-rated match count from the offline
+build (there's no "season" the way a league has games-played) — a large edge only unlocks
+Strong Play once both players have enough real match history behind their rating to trust it,
+same "don't manufacture false confidence from a thin sample" reasoning as soccer's
+`TRUSTED_SAMPLE_GAMES`.
+
+**Web UI real divergences** (`webapp.py`'s `SPORTS["tennis"]` entry, `templates/index.html`):
+`team_choices` is an empty list (no roster to check against — the existing non-soccer
+team-checkbox markup degrades gracefully to an empty grid, replaced with an explanatory note
+instead), the header's date dropdown is disabled and shows "Currently active" for tennis
+(there's no per-date schedule to pick, see above), and `--season` is accepted-and-ignored by
+`sports/tennis/__init__.py`'s parser purely because the Advanced panel's Season field isn't
+sport-scoped in the template and always posts a value regardless of sport — a real, minor
+accommodation, not a sign tennis has a season concept.
+
 ## Watchlist
 "Dinger Tuesday" 18: Kyle Schwarber, Pete Crow-Armstrong, Pete Alonso, Ben Rice, Yordan Alvarez,
 Mike Trout, Manny Machado, Junior Caminero, Hunter Goodman, Francisco Lindor, Rafael Devers,
@@ -477,8 +607,11 @@ magnitude) live in `sports/soccer/core.py` — both proportionally match NFL's `
 Soccer HUB section's 2026-09-08 entry for the live findings that drove them. Head-to-head's
 per-sport `lookback_years` (MLB 3, Soccer 4, NFL/CFB 6) live in each sport's own
 `get_head_to_head` — see the Head-to-head section for the live research (2012/2001 lookback
-tests) that set NFL/CFB's cap specifically. Change any of these deliberately, with a note,
-not per run.
+tests) that set NFL/CFB's cap specifically. Tennis's Elo constants (`K_OVERALL`/`K_SURFACE =
+32`, `SURFACE_FULL_WEIGHT_MATCHES = 20`, `SEASONS_BACK = 7`) live in `sports/tennis/elo.py`,
+and `ml`/`total_games`'s tier cutoffs plus `TRUSTED_MATCH_COUNT = 20` live in
+`sports/tennis/core.py` — see the Tennis section for the reasoning. Change any of these
+deliberately, with a note, not per run.
 
 ## Scheduling
 Claude Code routines can run this daily. Routines only see skills committed under `.claude/skills/`

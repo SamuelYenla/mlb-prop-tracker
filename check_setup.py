@@ -24,7 +24,7 @@ import requests  # noqa: E402
 from common import weather as common_weather  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--sport", choices=["mlb", "nfl", "cfb", "soccer"], default="mlb")
+ap.add_argument("--sport", choices=["mlb", "nfl", "cfb", "soccer", "tennis"], default="mlb")
 ap.add_argument("--league", default="epl", help="soccer only -- one of the 14 Soccer HUB leagues (default: epl)")
 args = ap.parse_args()
 
@@ -135,6 +135,34 @@ elif args.sport == "cfb":
     print("[note] CFB has only one confirmed injury source (RotoWire, not ESPN -- ESPN has no "
           "usable CFB injury data), no weather integration, and provisional/uncalibrated tier "
           "cutoffs -- see CLAUDE.md's CFB limitations section.")
+
+elif args.sport == "tennis":
+    from sports.tennis import elo
+    from sports.tennis import odds as tennis_odds
+
+    def _active_check():
+        tours = tennis_odds.get_active_tournaments()
+        return f"{len(tours)} active tournament(s): {', '.join(t['key'] for t in tours) or 'none right now'}"
+
+    check("The Odds API: active tournaments (schedule source)", _active_check)
+
+    def _events_check():
+        tours = tennis_odds.get_active_tournaments()
+        if not tours:
+            return "no active tournament to sample events from right now"
+        events = tennis_odds.get_events(tours[0]["key"])
+        return f"{len(events)} events in {tours[0]['key']}"
+
+    check("The Odds API: events for first active tournament", _events_check)
+
+    def _elo_check():
+        atp, wta = elo.load_ratings("atp"), elo.load_ratings("wta")
+        return f"ATP {len(atp['players_by_id'])} players, WTA {len(wta['players_by_id'])} players (built {atp['built_at']})"
+
+    check("Cached Elo ratings (run `python -m sports.tennis.elo build` if this fails)", _elo_check)
+    print("[note] Tennis requires ODDS_API_KEY unconditionally (it's the schedule source, not "
+          "just --odds edge), has no injury gate at all, and covers match-level props only "
+          "(Match Winner, Total Games) -- see CLAUDE.md's Tennis section.")
 
 else:  # soccer
     from sports.soccer import espn_api, injuries, odds
