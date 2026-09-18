@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from common import scoring
-from sports.tennis import balldontlie, core, elo
+from sports.tennis import balldontlie, core, elo, espn_api
 from sports.tennis import odds as tennis_odds
 
 
@@ -155,6 +155,52 @@ class TestEdgeFactor(unittest.TestCase):
         self.assertEqual(total, 4)
 
 
+def _espn_competition(comp_id, home, away, state="pre"):
+    return {"id": comp_id, "date": "2026-09-19T10:00Z",
+            "status": {"type": {"state": state, "completed": state == "post"}},
+            "competitors": [{"homeAway": "home", "athlete": {"displayName": home}},
+                             {"homeAway": "away", "athlete": {"displayName": away}}]}
+
+
+class TestEspnApi(unittest.TestCase):
+    def test_parses_upcoming_singles_only(self):
+        data = {"events": [{"name": "Ljubljana Open", "groupings": [
+            {"grouping": {"slug": "womens-doubles"}, "competitions": [_espn_competition("d1", "A/B", "C/D")]},
+            {"grouping": {"slug": "womens-singles"}, "competitions": [_espn_competition("s1", "Alice", "Bob")]},
+        ]}]}
+        out = espn_api.parse_scoreboard(data)
+        self.assertEqual(out, [{"event_id": "s1", "player_a": "Alice", "player_b": "Bob",
+                                 "commence": "2026-09-19T10:00Z", "tournament_title": "Ljubljana Open"}])
+
+    def test_completed_matches_excluded(self):
+        # a real, live-found quirk: ESPN's per-date scoreboard returns the WHOLE tournament
+        # bracket, including matches from days ago -- never recommend a pick against a match
+        # that's already been decided.
+        data = {"events": [{"name": "X Open", "groupings": [
+            {"grouping": {"slug": "womens-singles"}, "competitions": [
+                _espn_competition("s1", "Alice", "Bob", state="post"),
+                _espn_competition("s2", "Carol", "Dana", state="pre"),
+            ]},
+        ]}]}
+        out = espn_api.parse_scoreboard(data)
+        self.assertEqual([e["event_id"] for e in out], ["s2"])
+
+    def test_tbd_draw_excluded(self):
+        data = {"events": [{"name": "X Open", "groupings": [
+            {"grouping": {"slug": "womens-singles"}, "competitions": [_espn_competition("s1", "Alice", "TBD")]},
+        ]}]}
+        self.assertEqual(espn_api.parse_scoreboard(data), [])
+
+    def test_malformed_competitor_count_skipped(self):
+        data = {"events": [{"name": "X Open", "groupings": [
+            {"grouping": {"slug": "womens-singles"}, "competitions": [
+                {"id": "s1", "date": "x", "status": {"type": {"state": "pre"}},
+                 "competitors": [{"homeAway": "home", "athlete": {"displayName": "Alice"}}]},
+            ]},
+        ]}]}
+        self.assertEqual(espn_api.parse_scoreboard(data), [])
+
+
 class TestBallDontLie(unittest.TestCase):
     """Offline -- get_tournaments is monkeypatched so no real network/API-key call happens."""
 
@@ -242,3 +288,66 @@ class TestOddsParsing(unittest.TestCase):
             if tour:
                 out.append((key, tour))
         self.assertEqual(out, [("tennis_atp_us_open", "atp"), ("tennis_wta_wimbledon", "wta")])
+
+
+class _Args:
+    def __init__(self, tournament=None, date=None):
+        self.tournament = tournament
+        self.date = date
+        self.odds = False
+
+
+class TestBundleEspnDedup(unittest.TestCase):
+    """checklist.Bundle merges ESPN's WTA-125 schedule in alongside The Odds API's -- offline,
+    every network-calling function it uses is mocked at the checklist module's own import site."""
+
+    def test_espn_only_match_is_added_with_no_tournament_key(self):
+        from sports.tennis import checklist
+
+        with mock.patch.object(checklist.tennis_odds, "get_active_tournaments",
+                                return_value=[{"key": "tennis_wta_x", "tour": "wta", "title": "X Open"}]), \
+             mock.patch.object(checklist.tennis_odds, "get_events",
+                                return_value=[{"event_id": "1", "player_a": "Alice", "player_b": "Bob",
+                                               "commence": "t"}]), \
+             mock.patch.object(checklist.espn_api, "get_scoreboard",
+                                return_value=[{"event_id": "e2", "player_a": "Carol", "player_b": "Dana",
+                                               "commence": "t2", "tournament_title": "Y 125"}]), \
+             mock.patch.object(checklist.balldontlie, "get_tournament_surface", return_value="Clay"):
+            b = checklist.Bundle(_Args())
+
+        self.assertEqual(len(b.events), 2)
+        espn_ev = next(e for e in b.events if e["player_a"] == "Carol")
+        self.assertIsNone(espn_ev["tournament_key"])
+        self.assertEqual(espn_ev["surface"], "Clay")
+
+    def test_espn_match_already_covered_by_odds_api_is_not_duplicated(self):
+        from sports.tennis import checklist
+
+        with mock.patch.object(checklist.tennis_odds, "get_active_tournaments",
+                                return_value=[{"key": "tennis_wta_x", "tour": "wta", "title": "X Open"}]), \
+             mock.patch.object(checklist.tennis_odds, "get_events",
+                                return_value=[{"event_id": "1", "player_a": "Alice", "player_b": "Bob",
+                                               "commence": "t"}]), \
+             mock.patch.object(checklist.espn_api, "get_scoreboard",
+                                # same pair, name order swapped -- must still dedupe by the
+                                # unordered pair, not an exact ordered match.
+                                return_value=[{"event_id": "e2", "player_a": "Bob", "player_b": "Alice",
+                                               "commence": "t2", "tournament_title": "X Open"}]), \
+             mock.patch.object(checklist.balldontlie, "get_tournament_surface", return_value=None):
+            b = checklist.Bundle(_Args())
+
+        self.assertEqual(len(b.events), 1)
+
+    def test_espn_failure_degrades_to_odds_api_only(self):
+        from sports.tennis import checklist
+
+        with mock.patch.object(checklist.tennis_odds, "get_active_tournaments",
+                                return_value=[{"key": "tennis_wta_x", "tour": "wta", "title": "X Open"}]), \
+             mock.patch.object(checklist.tennis_odds, "get_events",
+                                return_value=[{"event_id": "1", "player_a": "Alice", "player_b": "Bob",
+                                               "commence": "t"}]), \
+             mock.patch.object(checklist.espn_api, "get_scoreboard", side_effect=RuntimeError("boom")), \
+             mock.patch.object(checklist.balldontlie, "get_tournament_surface", return_value=None):
+            b = checklist.Bundle(_Args())
+
+        self.assertEqual(len(b.events), 1)

@@ -31,7 +31,7 @@ git clone <your repo> && cd mlb-prop-tracker
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 python3 -m pip install -r requirements.txt             # plain `pip` isn't always on PATH
 cp .env.example .env                                   # add your ODDS_API_KEY
-python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 300 tests, all offline
+python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 307 tests, all offline
 python check_setup.py                                  # hits every live MLB source once, reports OK/FAIL + Odds quota
 python run_checklist.py --offline --props hits hrr hr laser moonshot k --odds --statcast --form
 python -m sports.tennis.elo build                       # one-time: builds cached Elo ratings for Tennis (see below)
@@ -123,8 +123,12 @@ Tennis is a real departure from the other four: it needs `ODDS_API_KEY` even wit
 source), has no injury gate at all (no injury/withdrawal feed exists for either tour), and
 its win-probability model is a surface-adjusted Elo rating calibrated offline from real
 historical match data (`python -m sports.tennis.elo build`, once, then periodically as new
-results accumulate) rather than the season-stats-driven models every other sport uses. See
-CLAUDE.md's "Tennis" section before trusting a pick.
+results accumulate) rather than the season-stats-driven models every other sport uses.
+Tennis also pulls WTA 125-series matches from ESPN (The Odds API doesn't carry that tier) —
+these show up as model-only picks with no book line, since no odds source prices them, and
+only render a pick at all when both players have real main-tour Elo history (a 125-only
+specialist correctly produces nothing rather than a fabricated coin-flip). See CLAUDE.md's
+"Tennis" section before trusting a pick.
 
 ### Web UI — "The Playbook Guy"
 
@@ -175,6 +179,7 @@ Athletics: Nick Kurtz -- 60-Day IL -- Strained thumb (right) | MLB roster status
 | Tennis schedule AND posted lines | The Odds API (`tennis_atp_*`/`tennis_wta_*`, discovered dynamically) | **Yes, unconditionally** | The only live schedule source tennis has — required even without `--odds`. |
 | Tennis win-probability model | Offline Elo built from `github.com/Aneeshers/tennis-sackmann-archive` (CC BY-NC-SA 4.0) | No | Build once (`python -m sports.tennis.elo build`), re-run periodically. Not a live API. |
 | Tennis surface lookup (both tours) | BallDontLie (`api.balldontlie.io`, Free tier) | Optional | Real ATP+WTA surface data; tennis still runs (surface=None) without a key. 5 req/min free-tier cap. |
+| Tennis WTA 125-series schedule | ESPN's hidden API (`site.api.espn.com/.../tennis/wta`) | No | The Odds API doesn't carry this tier; model-only picks (no book line) since no odds source prices it. |
 
 Scraping etiquette: FanGraphs and Baseball Savant are pulled once per run with an identifying
 User-Agent and on-disk caching. Don't loop these interactively.
@@ -211,7 +216,9 @@ sports/tennis/        ATP+WTA, no teams.py (individual players, no roster) and n
                        gate (see CLAUDE.md): odds.py (Odds API is the schedule source too --
                        dynamic per-tournament sport_key discovery), elo.py (offline
                        surface-adjusted Elo build + live lookup), balldontlie.py (real ATP+WTA
-                       tournament surface data, optional -- see CLAUDE.md), core.py, checklist.py
+                       tournament surface data, optional -- see CLAUDE.md), espn_api.py
+                       (WTA 125-series schedule, model-only picks -- see CLAUDE.md), core.py,
+                       checklist.py
 build/                Excel workbook builders (HR, K, Hits/HRR) + recalc.py -- MLB-only, self-contained
 .claude/skills/       /prop-checklist, /hr-tracker, /k-tracker, /hits-tracker
 tests/common/         tests for the shared core (synthetic sources, no live sport data)

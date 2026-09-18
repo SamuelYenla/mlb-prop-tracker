@@ -846,6 +846,63 @@ instead), the header's date dropdown is disabled and shows "Currently active" fo
 sport-scoped in the template and always posts a value regardless of sport — a real, minor
 accommodation, not a sign tennis has a season concept.
 
+**Tournament-tier expansion research, 2026-09-19 build — most of it a real dead end, one
+real win.** The user asked to add coverage for WTA 125, ATP Challenger, ITF World Tennis
+Tour, UTR Pro Series, Davis Cup, and the Billie Jean King Cup (from a report about
+BetPawa/1xBet's coverage whose provenance was unclear and which turned out to contain at
+least one unverifiable claim). Checked live, not assumed:
+- **BetPawa itself has no public API and is actively bot-protected** (Cloudflare Turnstile +
+  ThumbmarkJS device fingerprinting) — not pursued; scraping a licensed gambling operator's
+  deliberately-hardened site is out of scope regardless of technical feasibility.
+- **The Odds API has zero coverage** for any of the 6 requested tiers (checked every
+  title/key in `/v4/sports?all=true` for "challenger"/"itf"/"utr"/"davis"/"billie"/"125" —
+  no matches).
+- **BallDontLie's free tier confirms WTA 125 tournament metadata is real** (`category: "WTA
+  125"`), but actual match schedules need its paid All-Star tier, unconfirmed whether that
+  tier even includes 125-level matches.
+- **UTR Sports has a real API (Engage API) but it's gated behind a $250 non-refundable
+  application fee and requires being a recognized club/academy/platform/governing body** —
+  not available to an individual, confirmed via their own developer-application page.
+- **ITF World Tennis Tour and Davis Cup/Billie Jean King Cup**: no evidence of coverage found
+  anywhere checked (The Odds API, BallDontLie, or ESPN, see below). Davis Cup/BJK Cup are also
+  a genuinely different data shape regardless (best-of-5 team ties with multiple individual +
+  doubles rubbers, not the 1v1 match every tennis prop here assumes) — real follow-up work
+  if a source is ever found, not a quick addition.
+- **ESPN's `tennis` vertical (`site.api.espn.com`, the same hidden-API host already used for
+  NFL/CFB/NHL/Soccer) is the one real find — but only for WTA 125, not ATP Challenger.** Two
+  real corrections happened getting here, kept in `sports/tennis/espn_api.py`'s module
+  docstring rather than silently cleaned up: an initial "ATP Challenger" sighting (an event
+  called "Open Occitanie" with unrecognized player names) turned out, on cross-checking
+  against BallDontLie's authoritative `category` field, to be a real ATP 250 — re-verified
+  properly by diffing two full weeks of ESPN's `atp` scoreboard against BallDontLie's known
+  main-tour list (exact match, zero extras both weeks) — **ESPN's ATP coverage is main-tour
+  only, nothing new there.** ESPN's `wta` scoreboard genuinely does carry WTA 125 matches
+  though, confirmed twice ("Tolentino 125", "Ankara 125", cross-checked against BallDontLie's
+  category tag for the same events).
+- **A second correction, on the model side**: Jeff Sackmann's archive does NOT separately
+  track WTA 125 results — its real `tourney_level` codes (`D, F, G, I, O, P, PM, W`) don't
+  include one, and the closest-sounding code (`I`, "International") turned out to be today's
+  WTA 250s (Auckland/Birmingham/Nottingham/Hobart — 1 city overlap out of ~25 vs ~36 real
+  125-tier names checked against BallDontLie). So a WTA-125 match only gets a real Elo pick
+  when BOTH players have genuine tour-level (250+) crossover history in `elo.py`'s own
+  7-season window — live-verified this is real but partial (8 of 16 real matches on a sampled
+  date had both players rated) — a 125-only specialist correctly produces no pick, same
+  never-fabricate behavior as CFB's roster-turnover games (see the CFB limitations section).
+- **A real, separate bug found and fixed while building this**: ESPN's `dates=YYYYMMDD`
+  scoreboard parameter scopes which TOURNAMENTS are returned, but each returned event still
+  lists its FULL multi-day bracket — including already-COMPLETED matches from days earlier
+  (confirmed live: querying "today" returned a real match dated 5 days prior,
+  `status.type.state: "post"`). `sports/tennis/espn_api.py`'s `parse_scoreboard` filters to
+  `state == "pre"` only — recommending a pick against an already-decided match would have
+  been a real, serious correctness bug, not a cosmetic one.
+- **Implementation**: `sports/tennis/checklist.py`'s `Bundle` merges ESPN's `wta` scoreboard
+  in alongside The Odds API's events, deduped by the unordered normalized player-name pair so
+  a main-tour match already covered by the Odds API never gets a duplicate ESPN-sourced
+  entry. ESPN-only events carry `tournament_key: None`; `props_for_event` returns `{}`
+  immediately for them (no Odds API tournament to price against) rather than attempting a
+  lookup, so they always render as explicit model-only picks (`note` gets a "model only, no
+  odds coverage for this tournament" suffix) — never a silently-missing edge line.
+
 ## Watchlist
 "Dinger Tuesday" 18: Kyle Schwarber, Pete Crow-Armstrong, Pete Alonso, Ben Rice, Yordan Alvarez,
 Mike Trout, Manny Machado, Junior Caminero, Hunter Goodman, Francisco Lindor, Rafael Devers,

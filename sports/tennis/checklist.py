@@ -18,17 +18,31 @@ findings behind each):
      gap than every other sport's "single injury source" caveat), v1 scope is match-level
      props ONLY (`ml`, `total_games`) -- see CLAUDE.md's Tennis section and core.py's module
      docstring for the full reasoning.
+
+Bundle also merges in a second, free schedule source: ESPN's `wta` scoreboard carries real
+WTA 125-series matches The Odds API never has (see sports/tennis/espn_api.py's module
+docstring for the live research and two real corrections behind this -- ATP has no
+equivalent, this is WTA-only). These ESPN-only events carry `tournament_key: None` (no Odds
+API tournament to price against) -- `props_for_event` returns {} immediately for them rather
+than attempting a lookup, so they always render as model-only picks (real Elo win
+probability, no book line, no edge_pts), explicitly labeled as such by `note`'s "no odds
+coverage" suffix. Elo coverage for these is genuinely partial by design, not a bug: Sackmann's
+archive doesn't track WTA-125 results separately (confirmed live -- see espn_api.py), so only
+players with real crossover tour-level history get a rated pick; a 125-only specialist
+correctly produces no pick at all, same never-fabricate behavior as everywhere else in this
+project.
 """
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date
 
 from common import scoring
 from common.names import norm_name
 from common.normal_model import best_threshold_continuous, edge_normal
 from common.odds_math import consensus_line, consensus_yesno
 
-from . import balldontlie, core, elo
+from . import balldontlie, core, elo, espn_api
 from . import odds as tennis_odds
 
 PROP_LABEL = {"ml": "Match Winner", "total_games": "Total Games"}
@@ -42,16 +56,37 @@ class Bundle:
             tournaments = [t for t in tournaments if t["key"] == args.tournament]
         self.tournaments = tournaments
         self.events = []
+        seen_pairs = set()
         for t in tournaments:
             surface = balldontlie.get_tournament_surface(t["tour"], t["title"])
             for ev in tennis_odds.get_events(t["key"]):
                 ev.update({"tournament_key": t["key"], "tour": t["tour"],
                             "tournament_title": t["title"], "surface": surface})
                 self.events.append(ev)
+                seen_pairs.add(frozenset((norm_name(ev["player_a"]), norm_name(ev["player_b"]))))
+
+        # Second, free schedule source (WTA 125 -- see espn_api.py's module docstring for why
+        # ATP has no equivalent here). Only added when The Odds API doesn't already have this
+        # exact matchup, so a main-tour match never gets a duplicate model-only entry.
+        try:
+            target_date = args.date or date.today().isoformat()
+            for ev in espn_api.get_scoreboard(target_date):
+                pair = frozenset((norm_name(ev["player_a"]), norm_name(ev["player_b"])))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                surface = balldontlie.get_tournament_surface("wta", ev["tournament_title"])
+                self.events.append({"event_id": ev["event_id"], "player_a": ev["player_a"],
+                                     "player_b": ev["player_b"], "commence": ev["commence"],
+                                     "tournament_key": None, "tour": "wta",
+                                     "tournament_title": ev["tournament_title"], "surface": surface})
+        except Exception as e:
+            print(f"[tennis] ESPN WTA-125 schedule unavailable this run ({e})")
+
         self._props_cache: dict[tuple, dict] = {}
 
-    def props_for_event(self, tournament_key: str, event_id: str, prop_keys: list[str]) -> dict:
-        if not self.args.odds:
+    def props_for_event(self, tournament_key: str | None, event_id: str, prop_keys: list[str]) -> dict:
+        if tournament_key is None or not self.args.odds:
             return {}
         cache_key = (event_id, tuple(sorted(prop_keys)))
         if cache_key not in self._props_cache:
@@ -68,6 +103,8 @@ def evaluate_match(b: Bundle, event: dict, prop_keys: list[str], out: dict):
     tour, surface = event["tour"], event.get("surface")
     matchup = f"{a} vs {opp}"
     note = f"{event['tournament_title']} -- surface-adjusted Elo" + (f" ({surface})" if surface else "")
+    if event.get("tournament_key") is None:
+        note += " -- model only, no odds coverage for this tournament"
 
     if "ml" in prop_keys:
         p_a = elo.match_win_prob(tour, a, opp, surface)
