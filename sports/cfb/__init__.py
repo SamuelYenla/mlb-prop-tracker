@@ -28,3 +28,6 @@ def finalize_args(args):
         raise SystemExit("CFB offline fixtures aren't built yet -- offline mode is MLB-only for now.")
     if args.form:
         print("[warn] --form has no effect yet for CFB: recent-form isn't wired to real game logs (see sports/cfb/core.py).")
+    if args.simulate:
+        print("[warn] --simulate has no effect yet for CFB: only Soccer's match-level props are wired to "
+              "common/simulate.py so far (see sports/soccer/checklist.py).")

@@ -379,6 +379,132 @@ TEAMS = {
         "SAM": {"display": 'Samsunspor', "location": 'Samsunspor', "id": 11429},
         "TRAB": {"display": 'Trabzonspor', "location": 'Trabzonspor', "id": 997},
     },
+    # -- added 2026-09-15, pulled live from the same site.api.espn.com/.../teams endpoint.
+    # Two real within-league collisions found and fixed the same way as Argentina
+    # Primera's RIV/INDR above: Scotland's "DUN" (Dundee id 261 vs Dundee United id 264 --
+    # Dundee keeps it, Dundee United -> "DUNU" from ESPN's own shortDisplayName "Dundee
+    # Utd") and Switzerland's "FCL" (FC Luzern id 7640 vs Lausanne-Sport id 11551 -- FC
+    # Luzern keeps it, Lausanne-Sport -> "LAU" from its own shortDisplayName "Lausanne
+    # Sports"). Israel's Ironi Tiberias is a third real oddity: ESPN's own `abbreviation`
+    # field for that team IS the full name "Ironi Tiberias" (not actually abbreviated) --
+    # given "TIB" here, matching how every other Israeli club here is coded by its
+    # town/suffix rather than the generic "Hapoel"/"Maccabi" prefix (HAD, NET, RAI, ...).
+    "eredivisie": {
+        "ADO": {"display": 'ADO Den Haag', "location": 'ADO Den Haag', "id": 2726},
+        "AJA": {"display": 'Ajax Amsterdam', "location": 'Ajax Amsterdam', "id": 139},
+        "AZ": {"display": 'AZ Alkmaar', "location": 'AZ Alkmaar', "id": 140},
+        "CAM": {"display": 'SC Cambuur', "location": 'SC Cambuur', "id": 3736},
+        "EXC": {"display": 'Excelsior', "location": 'Excelsior', "id": 2566},
+        "FEY": {"display": 'Feyenoord Rotterdam', "location": 'Feyenoord Rotterdam', "id": 142},
+        "FOR": {"display": 'Fortuna Sittard', "location": 'Fortuna Sittard', "id": 143},
+        "GAE": {"display": 'Go Ahead Eagles', "location": 'Go Ahead Eagles', "id": 3706},
+        "GRO": {"display": 'FC Groningen', "location": 'FC Groningen', "id": 145},
+        "HEE": {"display": 'Heerenveen', "location": 'Heerenveen', "id": 146},
+        "NEC": {"display": 'NEC Nijmegen', "location": 'NEC Nijmegen', "id": 147},
+        "PEC": {"display": 'PEC Zwolle', "location": 'PEC Zwolle', "id": 2565},
+        "PSV": {"display": 'PSV Eindhoven', "location": 'PSV Eindhoven', "id": 148},
+        "SPA": {"display": 'Sparta Rotterdam', "location": 'Sparta Rotterdam', "id": 151},
+        "TEL": {"display": 'Telstar', "location": 'Telstar', "id": 3735},
+        "TWE": {"display": 'FC Twente', "location": 'FC Twente', "id": 152},
+        "UTR": {"display": 'FC Utrecht', "location": 'FC Utrecht', "id": 153},
+        "WIL": {"display": 'Willem II', "location": 'Willem II', "id": 156},
+    },
+    "switzerland_super_league": {
+        "FCB": {"display": 'FC Basel', "location": 'FC Basel', "id": 989},
+        "FCL": {"display": 'FC Luzern', "location": 'FC Luzern', "id": 7640},
+        "LAU": {"display": 'Lausanne Sports', "location": 'Lausanne Sports', "id": 11551},
+        "FCSG": {"display": 'St. Gallen', "location": 'St. Gallen', "id": 557},
+        "GCZ": {"display": 'Grasshoppers', "location": 'Grasshoppers', "id": 492},
+        "LUG": {"display": 'FC Lugano', "location": 'FC Lugano', "id": 7672},
+        "SER": {"display": 'Servette', "location": 'Servette', "id": 20032},
+        "SION": {"display": 'FC Sion', "location": 'FC Sion', "id": 3076},
+        "THUN": {"display": 'FC Thun', "location": 'FC Thun', "id": 3024},
+        "WNT": {"display": 'Winterthur', "location": 'Winterthur', "id": 20996},
+        "YB": {"display": 'Young Boys', "location": 'Young Boys', "id": 2722},
+        "ZUR": {"display": 'FC Zürich', "location": 'FC Zürich', "id": 3019},
+    },
+    "scotland_premiership": {
+        "ABE": {"display": 'Aberdeen', "location": 'Aberdeen', "id": 263},
+        "CEL": {"display": 'Celtic', "location": 'Celtic', "id": 256},
+        "DUN": {"display": 'Dundee', "location": 'Dundee', "id": 261},
+        "DUNU": {"display": 'Dundee United', "location": 'Dundee United', "id": 264},
+        "FALK": {"display": 'Falkirk', "location": 'Falkirk', "id": 254},
+        "HIBS": {"display": 'Hibernian', "location": 'Hibernian', "id": 258},
+        "HOM": {"display": 'Heart of Midlothian', "location": 'Heart of Midlothian', "id": 262},
+        "KIL": {"display": 'Kilmarnock', "location": 'Kilmarnock', "id": 260},
+        "MOT": {"display": 'Motherwell', "location": 'Motherwell', "id": 266},
+        "RAN": {"display": 'Rangers', "location": 'Rangers', "id": 257},
+        "STJ": {"display": 'St Johnstone', "location": 'St Johnstone', "id": 267},
+        "STM": {"display": 'St Mirren', "location": 'St Mirren', "id": 250},
+    },
+    "israel_premier_league": {
+        "BJE": {"display": 'Beitar Jerusalem', "location": 'Beitar Jerusalem', "id": 5218},
+        "BSA": {"display": 'Bnei Sakhnin', "location": 'Bnei Sakhnin', "id": 8329},
+        "HAD": {"display": 'Hapoel Hadera', "location": 'Hapoel Hadera', "id": 19255},
+        "HAH": {"display": 'Hapoel Haifa', "location": 'Hapoel Haifa', "id": 9577},
+        "HAI": {"display": 'Maccabi Haifa', "location": 'Maccabi Haifa', "id": 611},
+        "HBE": {"display": "Hapoel Be'er", "location": "Hapoel Be'er", "id": 13083},
+        "HHA": {"display": 'Hapoel Kiryat Shmona', "location": 'Hapoel Kiryat Shmona', "id": 8327},
+        "HJE": {"display": 'Hapoel Jerusalem', "location": 'Hapoel Jerusalem', "id": 20970},
+        "TIB": {"display": 'Ironi Tiberias', "location": 'Ironi Tiberias', "id": 22311},
+        "MOS": {"display": 'Moadon Sport Ashdod', "location": 'Moadon Sport Ashdod', "id": 5269},
+        "MPT": {"display": 'Maccabi Petah-Tikva', "location": 'Maccabi Petah-Tikva', "id": 2983},
+        "MTA": {"display": 'Maccabi Tel-Aviv', "location": 'Maccabi Tel-Aviv', "id": 524},
+        "NET": {"display": 'Maccabi Netanya', "location": 'Maccabi Netanya', "id": 5945},
+        "RAI": {"display": 'Maccabi Raina', "location": 'Maccabi Raina', "id": 21517},
+    },
+    "england_league_one": {
+        "BAR": {"display": 'Barnsley', "location": 'Barnsley', "id": 397},
+        "BLP": {"display": 'Blackpool', "location": 'Blackpool', "id": 346},
+        "BRD": {"display": 'Bradford City', "location": 'Bradford City', "id": 387},
+        "BRO": {"display": 'Bromley', "location": 'Bromley', "id": 3129},
+        "BRT": {"display": 'Burton Albion', "location": 'Burton Albion', "id": 2567},
+        "CAM": {"display": 'Cambridge United', "location": 'Cambridge United', "id": 351},
+        "DON": {"display": 'Doncaster Rovers', "location": 'Doncaster Rovers', "id": 279},
+        "HUD": {"display": 'Huddersfield Town', "location": 'Huddersfield Town', "id": 335},
+        "LEI": {"display": 'Leicester City', "location": 'Leicester City', "id": 375},
+        "LEY": {"display": 'Leyton Orient', "location": 'Leyton Orient', "id": 309},
+        "LTN": {"display": 'Luton Town', "location": 'Luton Town', "id": 301},
+        "MKD": {"display": 'Milton Keynes Dons', "location": 'Milton Keynes Dons', "id": 390},
+        "MNF": {"display": 'Mansfield Town', "location": 'Mansfield Town', "id": 304},
+        "NCO": {"display": 'Notts County', "location": 'Notts County', "id": 340},
+        "OXF": {"display": 'Oxford United', "location": 'Oxford United', "id": 311},
+        "PET": {"display": 'Peterborough United', "location": 'Peterborough United', "id": 342},
+        "PLY": {"display": 'Plymouth Argyle', "location": 'Plymouth Argyle', "id": 307},
+        "REA": {"display": 'Reading', "location": 'Reading', "id": 338},
+        "SHW": {"display": 'Sheffield Wednesday', "location": 'Sheffield Wednesday', "id": 399},
+        "STE": {"display": 'Stevenage', "location": 'Stevenage', "id": 285},
+        "STO": {"display": 'Stockport County', "location": 'Stockport County', "id": 400},
+        "WGA": {"display": 'Wigan Athletic', "location": 'Wigan Athletic', "id": 350},
+        "WIM": {"display": 'AFC Wimbledon', "location": 'AFC Wimbledon', "id": 3802},
+        "WYC": {"display": 'Wycombe Wanderers', "location": 'Wycombe Wanderers', "id": 344},
+    },
+    "england_league_two": {
+        "ACC": {"display": 'Accrington Stanley', "location": 'Accrington Stanley', "id": 2731},
+        "BAR": {"display": 'Barnet', "location": 'Barnet', "id": 280},
+        "BRI": {"display": 'Bristol Rovers', "location": 'Bristol Rovers', "id": 308},
+        "CAX": {"display": 'Crewe Alexandra', "location": 'Crewe Alexandra', "id": 396},
+        "CHES": {"display": 'Chesterfield', "location": 'Chesterfield', "id": 343},
+        "CHL": {"display": 'Cheltenham Town', "location": 'Cheltenham Town', "id": 320},
+        "COL": {"display": 'Colchester United', "location": 'Colchester United', "id": 339},
+        "CRA": {"display": 'Crawley Town', "location": 'Crawley Town', "id": 2594},
+        "EXE": {"display": 'Exeter City', "location": 'Exeter City', "id": 324},
+        "FLE": {"display": 'Fleetwood Town', "location": 'Fleetwood Town', "id": 3891},
+        "GIL": {"display": 'Gillingham', "location": 'Gillingham', "id": 389},
+        "GRI": {"display": 'Grimsby Town', "location": 'Grimsby Town', "id": 386},
+        "NEW": {"display": 'Newport County', "location": 'Newport County', "id": 635},
+        "NHT": {"display": 'Northampton Town', "location": 'Northampton Town', "id": 353},
+        "OLD": {"display": 'Oldham Athletic', "location": 'Oldham Athletic', "id": 332},
+        "PTV": {"display": 'Port Vale', "location": 'Port Vale', "id": 348},
+        "RCH": {"display": 'Rochdale', "location": 'Rochdale', "id": 303},
+        "ROT": {"display": 'Rotherham United', "location": 'Rotherham United', "id": 402},
+        "SAL": {"display": 'Salford City', "location": 'Salford City', "id": 4703},
+        "SHR": {"display": 'Shrewsbury Town', "location": 'Shrewsbury Town', "id": 302},
+        "SWI": {"display": 'Swindon Town', "location": 'Swindon Town', "id": 341},
+        "TRN": {"display": 'Tranmere Rovers', "location": 'Tranmere Rovers', "id": 345},
+        "WAL": {"display": 'Walsall', "location": 'Walsall', "id": 401},
+        "YORK": {"display": 'York City', "location": 'York City', "id": 315},
+    },
 }
 
 # The Odds API's team names diverge from ESPN's far more here than for any other sport in
@@ -479,12 +605,98 @@ def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+# Open-field cup/continental competitions (added 2026-09-15) -- their entrants genuinely
+# change every season/cycle (EFL Cup alone draws from 92 possible English-pyramid clubs),
+# unlike a closed ~12-24 club domestic league, so by explicit user choice these get NO
+# hardcoded TEAMS entry at all. Instead ensure_teams_loaded() below fetches and caches their
+# current entrants live from ESPN the first time each is touched -- lazily per CLI/webapp
+# call for run_checklist.py/check_setup.py (always current, zero staleness), and once at
+# process start for webapp.py (which calls ensure_all_dynamic_teams_loaded() itself, since
+# its team-checkbox UI is built once at import time -- see webapp.py). Never add one of
+# these to the TEAMS literal above -- that would silently go stale exactly the way a fixed
+# league's manually-curated table would, defeating the reason this set exists.
+DYNAMIC_LEAGUES = {
+    "efl_cup", "coppa_italia", "copa_libertadores", "copa_sudamericana", "europa_league",
+}
+
+
+def _dedupe_dynamic_teams(raw_rows: list[dict]) -> dict[str, dict]:
+    """raw_rows: [{"abbreviation", "display", "location", "id", "short"}] straight from
+    espn_api.get_teams(). Builds the same {abbr: {display, location, id}} shape every
+    static TEAMS[league] entry uses, resolving collisions the same deterministic way the
+    manually-fixed ones above were (Argentina's RIV/INDR, Scotland's DUN/DUNU, Switzerland's
+    FCL/LAU): fall back to a code derived from ESPN's own shortDisplayName, then -- only if
+    that ALSO collides -- append the team's own numeric id. Never a silent overwrite; a
+    dynamic league's much larger, less-reviewed rosters (EFL Cup: 92) make a real collision
+    more likely here than in any hand-checked static table.
+    """
+    import re
+
+    def _derive_from_short(short: str) -> str:
+        # Same convention as Argentina Primera's manually-chosen "INDR" (from "Ind.
+        # Rivadavia"): first 3 letters of the first word + first letter of the second, if
+        # there is one -- else just the first 4 letters of the one word. Applied
+        # programmatically here since a dynamic league's roster isn't hand-reviewed.
+        words = re.sub(r"[^A-Za-z0-9 ]", "", short).split()
+        if len(words) >= 2:
+            candidate = words[0][:3] + words[1][0]
+        else:
+            candidate = short
+        return re.sub(r"[^A-Z0-9]", "", candidate.upper())[:4]
+
+    out: dict[str, dict] = {}
+    for row in raw_rows:
+        abbr = row["abbreviation"] or _derive_from_short(row["short"])
+        candidate = abbr
+        if candidate in out:
+            candidate = _derive_from_short(row["short"]) or abbr
+        if candidate in out or not candidate:
+            candidate = f"{abbr}{row['id']}"
+        out[candidate] = row
+    return {a: {"display": r["display"], "location": r["location"], "id": r["id"]} for a, r in out.items()}
+
+
+def load_dynamic_teams(league: str) -> dict[str, dict]:
+    """Live ESPN fetch for one of DYNAMIC_LEAGUES -- does the actual network call.
+    Deferred import to avoid a circular import (espn_api.py imports espn_id from this
+    module); safe here since it only runs long after both modules have finished loading."""
+    from . import espn_api
+
+    raw_rows = espn_api.get_teams(league)
+    return _dedupe_dynamic_teams(raw_rows)
+
+
+def ensure_teams_loaded(league: str) -> None:
+    """No-op for a static league, or a dynamic one already populated this run. For an
+    unpopulated dynamic league, fetches and caches it into TEAMS. Swallows fetch failures
+    (network hiccup, ESPN hiccup) rather than crashing -- same soft-fail posture as
+    webapp.py's own logo-map try/except -- leaving that league's TEAMS entry absent so the
+    next call (CLI run, webapp request) gets a fresh chance instead of a cached failure."""
+    if league not in DYNAMIC_LEAGUES or league in TEAMS:
+        return
+    try:
+        TEAMS[league] = load_dynamic_teams(league)
+    except Exception:
+        pass
+
+
+def ensure_all_dynamic_teams_loaded() -> None:
+    """Populate every DYNAMIC_LEAGUES entry now, once -- what webapp.py calls at its own
+    module-load time, since its team-checkbox UI (SPORTS["soccer"]["team_choices"]) is built
+    once from a TEAMS snapshot at import time, not freshly per request. A restart of the
+    webapp is what refreshes these 5 leagues' rosters, matching the app's own existing
+    "restart to pick up changes" workflow."""
+    for league in DYNAMIC_LEAGUES:
+        ensure_teams_loaded(league)
+
+
 def norm_team(value: str, league: str) -> str:
     """Map any team abbreviation or full display name, WITHIN one league, to the canonical
     abbreviation. Raises on unknown (e.g. a team from a different competition/division
     appearing in a cross-competition fixture -- out of this module's scope, not a bug)."""
     if value is None:
         raise ValueError("team value is None")
+    ensure_teams_loaded(league)
     teams = TEAMS.get(league)
     if teams is None:
         raise ValueError(f"Unknown league: {league!r}")
@@ -524,6 +736,7 @@ def norm_short_name(value: str, league: str) -> str | None:
     this league," which callers should treat as a skip, not an error."""
     if value is None:
         return None
+    ensure_teams_loaded(league)
     teams = TEAMS.get(league)
     if not teams:
         return None

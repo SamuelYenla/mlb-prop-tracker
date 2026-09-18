@@ -29,3 +29,6 @@ def finalize_args(args):
     args.teams = [norm_team(t) for t in (args.teams or [])]
     if any(p in args.props for p in ("laser", "moonshot")) and not args.statcast:
         print("[warn] laser/moonshot requested without --statcast: those categories will be empty (never fabricated).")
+    if args.simulate:
+        print("[warn] --simulate has no effect yet for MLB: only Soccer's match-level props are wired to "
+              "common/simulate.py so far (see sports/soccer/checklist.py).")

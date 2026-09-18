@@ -3,13 +3,23 @@
 Decision-support for player props, multi-sport. **MLB** is fully built — Hits, Hits+Runs+RBI, RBI,
 Home Run, Laser, Moonshot, and pitcher Strikeouts — with a hard injury gate, live data, posted-line
 edge, and Statcast. **NFL** and **CFB** are live too, plugging into the same shared `common/` core
-(scoring, injury gate, odds math, weather) that MLB was refactored onto. **Soccer** is a 14-league
+(scoring, injury gate, odds math, weather) that MLB was refactored onto. **Soccer** is a 25-league
 "Soccer HUB" (`--sport soccer --league <key>`) with its own goal-expectancy model powering Match
-Result, Both Teams to Score, and Correct Score alongside the usual per-player Goals/Assists/Shots/
-Anytime Goalscorer props. **Tennis** (`--sport tennis`) covers ATP + WTA with two match-level
-props (Match Winner, Total Games) powered by a real surface-adjusted Elo rating system, not a
-raw odds passthrough — see CLAUDE.md's Tennis section for its real, unusual scope limits
-(match-level props only, no injury gate exists for either tour) before trusting a pick.
+Result, Both Teams to Score, Correct Score, Double Chance, Either Team to Score, Asian
+Handicap, and Total Goals Over/Under, plus a real Monte Carlo Same Game Parlay and a
+match-level Corners/Goal-Method data pipeline, alongside the usual per-player Goals/Assists/
+Shots/Anytime Goalscorer/Either-to-Assist/Either-to-Score-First props -- see CLAUDE.md's
+"Soccer HUB" section for the full rundown.
+**NHL** is live too — Goals/Assists/Points/Shots on Goal/Blocked Shots/Power Play Points/
+Anytime Goalscorer for skaters, Saves for goalies, plus Moneyline and a real structured-field
+Goal Method prop (by shot type, not text classification) — the one sport in this build that
+deliberately does NOT use ESPN, sourcing schedule/roster/stats straight from NHL.com's own
+API instead (a real, verified, better fit for this project — see CLAUDE.md's "NHL — known
+limitations" section for why and what's still unverified). **Tennis** (`--sport tennis`)
+covers ATP + WTA with two match-level props (Match Winner, Total Games) powered by a real
+surface-adjusted Elo rating system, not a raw odds passthrough — see CLAUDE.md's Tennis
+section for its real, unusual scope limits (match-level props only, no injury gate exists
+for either tour) before trusting a pick.
 
 Built from a claude.ai project where the two biggest sources of error were (1) injured players
 slipping through manual research and (2) hand-transcribed stat tables. Both are now handled in code.
@@ -21,7 +31,7 @@ git clone <your repo> && cd mlb-prop-tracker
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 python3 -m pip install -r requirements.txt             # plain `pip` isn't always on PATH
 cp .env.example .env                                   # add your ODDS_API_KEY
-python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 187 tests, all offline
+python -m unittest discover -s tests -t . -p 'test_*.py' -v   # 300 tests, all offline
 python check_setup.py                                  # hits every live MLB source once, reports OK/FAIL + Odds quota
 python run_checklist.py --offline --props hits hrr hr laser moonshot k --odds --statcast --form
 python -m sports.tennis.elo build                       # one-time: builds cached Elo ratings for Tennis (see below)
@@ -60,6 +70,14 @@ python run_checklist.py --sport cfb --teams ALA AUB --props pass_yds rush_yds re
 python run_checklist.py --sport mlb --props ml --odds   # moneyline (team-level, MLB/NFL/CFB)
 python run_checklist.py --sport soccer --league la_liga --teams VAL BAR \
     --props goals assists shots goalscorer match_result btts correct_score --odds
+
+python run_checklist.py --sport soccer --props match_result btts correct_score --odds --simulate
+    # adds a Monte Carlo batch (10,000 trials by default, --sim-trials to change it) and a
+    # plain-English narrative per pick -- see CLAUDE.md's "Simulations" section. Soccer's
+    # match-level props only for now; other sports print a one-time warning and ignore it.
+
+python run_checklist.py --sport nhl --teams DAL BUF \
+    --props goals assists points shots_on_goal goalscorer saves power_play_points blocked_shots goal_method ml --odds
 python run_checklist.py --sport tennis --props ml total_games --odds   # ATP+WTA, whatever's active right now
 ```
 
@@ -70,22 +88,23 @@ Pythagorean-expectation + log5 win-probability model (see CLAUDE.md's "Moneyline
 the methodology and its sample-maturity caveats), not a raw odds passthrough. It has no
 player and skips the injury gate entirely by design.
 
-Soccer needs `--league` (defaults to `epl`; 14 leagues total — see CLAUDE.md's "Soccer HUB"
+Soccer needs `--league` (defaults to `epl`; 25 leagues total — see CLAUDE.md's "Soccer HUB"
 section for the full list). Match Result, Both Teams to Score, and Correct Score are the
 soccer-only analog of moneyline — team/match-level, no player, no injury gate — powered by a
 real independent-Poisson goal-expectancy model, not a raw odds passthrough. `ml` also works for
 soccer (`--props ml`) as a pure alias of Match Result, so the flag is consistent across all
-four sports — it's the same 3-way Home/Draw/Away pick, not a separate model. Leagues Cup has no
-Odds API coverage (a documented gap, not a crash — `--odds` just returns nothing for it), and
-the Anytime Goalscorer market can't be devigged the normal way (see CLAUDE.md) — its book% is
-always labeled "NOT devigged," never presented as a fair price.
+four sports — it's the same 3-way Home/Draw/Away pick, not a separate model. Leagues Cup, and
+all 11 leagues added 2026-09-15, have no confirmed Odds API coverage (a documented gap, not a
+crash — `--odds` just returns nothing for them), and the Anytime Goalscorer and Either to
+Score First markets can't be devigged the normal way (see CLAUDE.md) — their book% is always
+labeled "NOT devigged," never presented as a fair price.
 
 NFL, CFB, and Soccer have real, documented limitations (single injury source each, provisional
 tier cutoffs, no `--offline`, no weather) — CFB's and Soccer's matchup/recent-form factors are
 still stubbed neutral; NFL's are real as of the 2026-09-07 build, sourced from nflverse's
 play-by-play EPA data (`sports/nfl/nflverse.py`), not stubbed. CFB's and Soccer's overall
 situation is rougher still (a different, prose-based injury source than NFL's, plus CFB's much
-higher season-to-season roster turnover and Soccer's 14-league team-name reconciliation). See
+higher season-to-season roster turnover and Soccer's 25-league team-name reconciliation). See
 the "NFL — known limitations", "CFB — known limitations", and "Soccer HUB" sections of CLAUDE.md
 before trusting any of those picks the way you'd trust an MLB one.
 
@@ -117,8 +136,10 @@ Same pipeline as the CLI (`run_checklist.parse_args`, then the dispatched sport 
 `evaluate` / `build_report`) behind a form — pick date, teams, props, and flags, click Run,
 and the picks/parlay-math/injury-gate blocks render as a stat-sheet-style board instead of
 terminal text, with an interactive parlay-slip builder (player headshots, team logos, live
-joint probability). Selecting the Soccer tab reveals a second selector for its 14 leagues;
-the team checkboxes below it swap to that league's teams.
+joint probability). Selecting the Soccer tab reveals a second selector for its 25 leagues;
+the team checkboxes below it swap to that league's teams (the 5 open-field cup/continental
+leagues -- EFL Cup, Coppa Italia, Copa Libertadores, Copa Sudamericana, UEFA Europa League --
+fetch their current entrants live from ESPN at server start instead of a hardcoded list).
 
 Output follows one format, grouped by category, only Consider/Strong Play, blocks listed separately:
 
@@ -141,9 +162,16 @@ Athletics: Nick Kurtz -- 60-Day IL -- Strained thumb (right) | MLB roster status
 | Weather incl. wind | Open-Meteo | No | Roofed parks auto-neutral. |
 | Posted prop lines → edge | The Odds API | **Yes** (free tier ~500 req/mo) | Cached 20 min. Run once daily, not interactively. |
 | Laser / Moonshot shares | Baseball Savant Statcast CSV | No | One pull per player per day, 1s delay. |
-| Soccer schedule, rosters, standings, season stats | ESPN's hidden API (`site.api.espn.com`, per-league) | No | 14 leagues, `sports/soccer/espn_api.py`. No usable soccer injury data (see below). |
-| Soccer injury feed | RotoWire soccer injury news | No | One fetch covers every league it lists, not just this build's 14 — league-scoped after the fact. |
-| Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 14 leagues covered — Leagues Cup has none (documented gap). |
+| Soccer schedule, rosters, standings, season stats | ESPN's hidden API (`site.api.espn.com`, per-league) | No | 25 leagues, `sports/soccer/espn_api.py`. No usable soccer injury data (see below). |
+| Soccer injury feed | RotoWire soccer injury news | No | One fetch covers every league it lists, not just this build's 25 — league-scoped after the fact. |
+| Soccer posted lines → edge | The Odds API (`soccer_*` sport keys, per league) | **Yes** | 13 of 25 leagues covered — Leagues Cup and the 11 leagues added 2026-09-15 have none confirmed yet (documented gap, pending live verification once a key exists). Total Goals (`totals`, added 2026-09-16) is a real, documented market key but its response shape was NOT independently verified live in this environment — same caveat as Corners'/Either-to-Score-First's own unverified wiring. |
+| Soccer corner counts (Corners prop) | ESPN's per-match boxscore (`wonCorners`) | No | A team's own last 10 completed games, fetched per team — the one soccer data pull that costs API calls proportional to games played, not one call per run. |
+| Soccer first-goal method (Goal Method prop) | ESPN's per-goal commentary text, keyword-classified | No | League-scoped, pooled across today's playing teams' recent matches — not match-specific; see CLAUDE.md. |
+| NHL schedule, rosters, season stats, standings | NHL.com's own API (`api-web.nhle.com`) | No | The one sport that does NOT use ESPN — deliberate, verified better fit; see CLAUDE.md. |
+| NHL blocked shots (per player, no season aggregate) | NHL.com per-game boxscore | No | A player's own last 10 completed team games, fetched per player — same cost profile as Soccer's Corners prop. |
+| NHL goal method (by shot type) | NHL.com per-goal play-by-play `shotType` field | No | Real structured field, not text-classified — pooled across today's playing teams' recent games, not match-specific. |
+| NHL injury feed | RotoWire hockey injury news | No | Free-text injury type, no status code — CFB-tier keyword matching, not soccer's cleaner code-based check. |
+| NHL posted lines → edge | The Odds API (`icehockey_nhl`) | **Yes** | Market keys confirmed via public docs only — book-coverage depth and goalscorer's devig shape are unverified until a key is used live. |
 | Tennis schedule AND posted lines | The Odds API (`tennis_atp_*`/`tennis_wta_*`, discovered dynamically) | **Yes, unconditionally** | The only live schedule source tennis has — required even without `--odds`. |
 | Tennis win-probability model | Offline Elo built from `github.com/Aneeshers/tennis-sackmann-archive` (CC BY-NC-SA 4.0) | No | Build once (`python -m sports.tennis.elo build`), re-run periodically. Not a live API. |
 | Tennis surface lookup (both tours) | BallDontLie (`api.balldontlie.io`, Free tier) | Optional | Real ATP+WTA surface data; tennis still runs (surface=None) without a key. 5 req/min free-tier cap. |
@@ -157,7 +185,8 @@ User-Agent and on-disk caching. Don't loop these interactively.
 run_checklist.py      thin --sport dispatcher (start here); webapp.py is its web UI
 check_setup.py        first-run integration check, also --sport dispatched
 common/               sport-agnostic: poisson.py, normal_model.py, scoring.py, odds_math.py,
-                       names.py, injury_gate.py, weather.py, http_cache.py
+                       names.py, injury_gate.py, weather.py, http_cache.py, simulate.py
+                       (Monte Carlo over the same models), narrative.py (sentence templater)
 sports/mlb/           everything MLB-specific: teams.py, mlb_api.py, injuries.py, odds.py,
                        statcast.py, core.py (tiers/factors), checklist.py (the pipeline)
 sports/nfl/           everything NFL-specific: teams.py, espn_api.py, injuries.py, odds.py,
@@ -165,11 +194,19 @@ sports/nfl/           everything NFL-specific: teams.py, espn_api.py, injuries.p
 sports/cfb/           everything CFB-specific: teams.py (138 FBS teams), espn_api.py,
                        injuries.py (RotoWire, not ESPN -- see CLAUDE.md), odds.py, core.py,
                        checklist.py
-sports/soccer/        14-league Soccer HUB, league-parameterized throughout: leagues.py
-                       (the 14-league registry), teams.py (326 teams + two alias tables --
-                       see CLAUDE.md), espn_api.py, injuries.py (RotoWire, league-scoped
+sports/soccer/        25-league Soccer HUB, league-parameterized throughout: leagues.py
+                       (the 25-league registry), teams.py (326+ teams across the 20 leagues
+                       with a hardcoded roster, two alias tables, and the 5 open-field cup/
+                       continental leagues fetched live instead -- see CLAUDE.md), espn_api.py,
+                       injuries.py (RotoWire, league-scoped
                        inside InjuryGate not by pre-filtering -- see CLAUDE.md), odds.py,
                        core.py (the goal-expectancy model), checklist.py
+sports/nhl/           everything NHL-specific -- the one sport that does NOT use ESPN:
+                       teams.py (32 teams, real ids pulled live), nhl_api.py (NHL.com's own
+                       api-web.nhle.com -- see CLAUDE.md for why), injuries.py (RotoWire,
+                       CFB-style free-text keyword matching, team resolved via the feed's own
+                       logo alt attribute, not name text), odds.py, core.py (goalies evaluated
+                       separately from skaters, like MLB's pitcher/hitter split), checklist.py
 sports/tennis/        ATP+WTA, no teams.py (individual players, no roster) and no injury
                        gate (see CLAUDE.md): odds.py (Odds API is the schedule source too --
                        dynamic per-tournament sport_key discovery), elo.py (offline

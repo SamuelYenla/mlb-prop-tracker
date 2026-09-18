@@ -30,10 +30,12 @@ except Exception:
 from sports import cfb as cfb_sport  # noqa: E402
 from sports import mlb as mlb_sport  # noqa: E402
 from sports import nfl as nfl_sport  # noqa: E402
+from sports import nhl as nhl_sport  # noqa: E402
 from sports import soccer as soccer_sport  # noqa: E402
 from sports import tennis as tennis_sport  # noqa: E402
 
-SPORTS = {"mlb": mlb_sport, "nfl": nfl_sport, "cfb": cfb_sport, "soccer": soccer_sport, "tennis": tennis_sport}
+SPORTS = {"mlb": mlb_sport, "nfl": nfl_sport, "cfb": cfb_sport, "soccer": soccer_sport,
+          "nhl": nhl_sport, "tennis": tennis_sport}
 
 
 def parse_args(argv=None):
@@ -57,6 +59,13 @@ def parse_args(argv=None):
                     help="only print legs with Total Score >= this (1 = all Consider+; use 2-3 for parlay legs; 4 = Strong Play only)")
     ap.add_argument("--parlay-math", action="store_true",
                     help="print the joint model probability of ALL printed legs and the fair odds -- compare to the book before parlaying")
+    ap.add_argument("--simulate", action="store_true",
+                    help="run a Monte Carlo simulation batch (see common/simulate.py) alongside the closed-form model and "
+                         "attach a plain-English narrative to each pick; currently wired for Soccer's match-level props only "
+                         "-- other sports print a one-time [warn] and ignore it (see each sport's finalize_args)")
+    ap.add_argument("--sim-trials", type=int, default=10_000,
+                    help="trial count for --simulate (default 10,000, matching the project's own convergence check in "
+                         "tests/common/test_simulate.py -- lower it for a faster/noisier dev run)")
     sport.add_args(ap)
 
     args = ap.parse_args(argv)

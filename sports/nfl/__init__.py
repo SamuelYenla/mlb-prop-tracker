@@ -28,3 +28,6 @@ def finalize_args(args):
     # --form now enables a real recent-form factor (nflverse EPA data, see
     # sports/nfl/nflverse.py and core.py's recent_form_factor) -- no blanket warning needed
     # here anymore. checklist.py.Bundle prints its own [warn] only if the actual fetch fails.
+    if args.simulate:
+        print("[warn] --simulate has no effect yet for NFL: only Soccer's match-level props are wired to "
+              "common/simulate.py so far (see sports/soccer/checklist.py).")

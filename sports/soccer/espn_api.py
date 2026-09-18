@@ -92,6 +92,118 @@ def get_schedule(date_str: str, league: str) -> list[dict]:
     return parse_schedule(payload, league)
 
 
+# ---------------- teams (only the 5 DYNAMIC_LEAGUES call this -- see teams.py) ----------------
+def parse_teams(payload: dict) -> list[dict]:
+    """-> [{abbreviation, display, location, id, short}]. Same 5 raw ESPN fields
+    sports/soccer/teams.py's static TEAMS entries were built from by hand (displayName ->
+    display, location -> location, abbreviation -> abbreviation, id -> id as int); `short`
+    (shortDisplayName) is included only for teams.py's collision-disambiguation fallback."""
+    out = []
+    for entry in (payload.get("sports") or [{}])[0].get("leagues", [{}])[0].get("teams", []):
+        t = entry.get("team", {})
+        out.append({
+            "abbreviation": t.get("abbreviation"),
+            "display": t.get("displayName"),
+            "location": t.get("location"),
+            "id": int(t["id"]) if t.get("id") is not None else None,
+            "short": t.get("shortDisplayName") or t.get("displayName") or "",
+        })
+    return out
+
+
+def get_teams(league: str) -> list[dict]:
+    slug = espn_slug(league)
+    payload = _get(f"{SITE_BASE}/{slug}/teams",
+                   cache_key=f"soccer_{league}_teams", ttl_sec=3600)
+    return parse_teams(payload)
+
+
+# ---------------- team schedule (feeds Corners' recent-completed-games sample) ----------------
+def parse_team_schedule(payload: dict) -> list[dict]:
+    """-> [{event_id, completed}], most recent last (ESPN's own order, not re-sorted)."""
+    out = []
+    for e in payload.get("events", []):
+        comp = (e.get("competitions") or [{}])[0]
+        out.append({
+            "event_id": e.get("id"),
+            "completed": bool((comp.get("status") or {}).get("type", {}).get("completed")),
+        })
+    return out
+
+
+def get_team_schedule(team_espn_id: int, league: str) -> list[dict]:
+    slug = espn_slug(league)
+    payload = _get(f"{SITE_BASE}/{slug}/teams/{team_espn_id}/schedule",
+                   cache_key=f"soccer_{league}_teamsched_{team_espn_id}", ttl_sec=3600)
+    return parse_team_schedule(payload)
+
+
+# ---------------- per-match corners (feeds the Corners prop -- see core.py's corners_tier) ----------------
+def parse_match_corners(payload: dict) -> dict | None:
+    """-> {home_id, home_corners, away_id, away_corners} or None if this match's boxscore
+    has no wonCorners stat at all (verified live: present on completed EPL matches; not
+    verified for every league/division this build now covers -- treat a miss as "no data
+    for this match," never as zero)."""
+    box = payload.get("boxscore", {})
+    teams = box.get("teams", [])
+    if len(teams) != 2:
+        return None
+    result = {}
+    for i, side in enumerate(("home", "away")):
+        team = teams[i].get("team", {})
+        corners = None
+        for stat in teams[i].get("statistics", []):
+            if stat.get("name") == "wonCorners":
+                try:
+                    corners = int(stat.get("displayValue"))
+                except (TypeError, ValueError):
+                    corners = None
+                break
+        if corners is None:
+            return None
+        result[f"{side}_id"] = int(team["id"]) if team.get("id") is not None else None
+        result[f"{side}_corners"] = corners
+    return result
+
+
+def get_match_corners(event_id: str, league: str) -> dict | None:
+    slug = espn_slug(league)
+    # 21-day TTL -- a completed match's boxscore is immutable; caching this long avoids
+    # re-fetching the same historical game every run once a team's recent-games sample
+    # includes it (unlike the schedule/roster caches above, which cover data that changes).
+    payload = _get(f"{SITE_BASE}/{slug}/summary", {"event": event_id},
+                   cache_key=f"soccer_{league}_corners_{event_id}", ttl_sec=1_814_400)
+    return parse_match_corners(payload)
+
+
+# ---------------- first goal method (feeds the Goal Method prop -- see core.py's GOAL_METHODS) ----------------
+def classify_first_goal_text(key_events: list[dict]) -> str:
+    """key_events: a match's raw `keyEvents` list from the summary endpoint. -> one of
+    core.GOAL_METHODS, classifying the chronologically FIRST scoring play's commentary text.
+    "no_goal" if the match has no scoring play at all (a real, common outcome -- most
+    keyEvents lists include many non-goal events, e.g. kickoffs/cards/substitutions, that
+    must not be mistaken for "no goal" just because they aren't goals). See core.py's
+    GOAL_METHODS docstring for the exact phrasings this was verified against live."""
+    goals = [e for e in (key_events or []) if e.get("scoringPlay")]
+    if not goals:
+        return "no_goal"
+    text = (goals[0].get("text") or "").lower()
+    if text.startswith("own goal"):
+        return "own_goal"
+    if "free kick" in text:
+        return "free_kick"
+    if "header" in text:
+        return "header"
+    return "shot"  # the default/most common method, including penalties (see core.py note)
+
+
+def get_match_first_goal_method(event_id: str, league: str) -> str:
+    slug = espn_slug(league)
+    payload = _get(f"{SITE_BASE}/{slug}/summary", {"event": event_id, "enable": "commentary,plays"},
+                   cache_key=f"soccer_{league}_firstgoal_{event_id}", ttl_sec=1_814_400)
+    return classify_first_goal_text(payload.get("keyEvents", []))
+
+
 # ---------------- roster (identity only -- no injury signal, see module docstring) ----------------
 def parse_roster(payload: dict) -> list[dict]:
     """-> [{player_id, name, position, headshot}]."""

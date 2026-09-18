@@ -22,7 +22,7 @@ NAME = "Soccer"
 
 def add_args(ap):
     ap.add_argument("--league", default="epl", choices=list(LEAGUES.keys()),
-                    help="one of the 14 Soccer HUB leagues (default: epl)")
+                    help="one of the 25 Soccer HUB leagues (default: epl)")
     ap.add_argument("--props", nargs="+", default=["goals", "assists", "match_result", "btts"],
                     choices=list(PROP_LABEL.keys()))
     ap.add_argument("--season", type=int, default=int(os.environ.get("SOCCER_SEASON", "2025")),

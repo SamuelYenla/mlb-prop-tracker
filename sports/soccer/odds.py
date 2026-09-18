@@ -32,6 +32,33 @@ doesn't fit; parse_event_props keeps each book's own scoreline set separate rath
 forcing a fabricated common set across books, and sports/soccer/checklist.py devigs one
 representative book's full set via common.odds_math.fair_probs rather than averaging across
 books with different offerings.
+
+Added 2026-09-15, 2 more real market keys confirmed via The Odds API's public betting-markets
+docs (NOT verified live against a real response -- no ODDS_API_KEY was available in this
+environment):
+  alternate_totals_corners (Total Corners Over/Under) -- assumed to follow the exact same
+    Over/Under {name: "Over"/"Under", point, price} outcome shape every player Over/Under
+    market in this codebase already uses (goals/assists/shots here, and every stat-line
+    market in MLB/NFL/CFB), just team/match-scoped instead of player-scoped -- a well-founded
+    pattern reuse (The Odds API uses this exact shape consistently across every sport this
+    project already pulls from), not a guess from nothing. Parsed into TEAM_MARKETS' keyed-
+    by-home_abbr shape (same as btts) rather than a player name.
+  player_first_goal_scorer (First Goal Scorer) -- assumed to be the SAME one-sided,
+    no-paired-"No"-price shape already verified live for player_goal_scorer_anytime (these
+    are sibling markets in the same "anytime vs first" goalscorer family) -- in
+    NO_DEVIG_MARKETS alongside it.
+Double Chance is NOT wired despite having a real market key too -- its outcomes aren't
+mutually exclusive and don't match either of the two patterns above; see
+sports/soccer/checklist.py's double_chance comment for why it's deferred rather than guessed.
+
+Added 2026-09-16, 1 more real market key: `totals` (match Total Goals Over/Under) -- a real,
+documented Odds API market key (confirmed via their public betting-markets docs), used the
+same way across every sport they cover (game total runs/points/goals) -- but this is its
+FIRST use anywhere in this codebase (MLB/NFL/CFB don't currently pull it either) and, like
+corners/either_to_score_first above, was NOT independently verified live against a real
+response (no ODDS_API_KEY in this environment). Same team/match-scoped {point, price}
+Over/Under outcome shape as `corners` -- parsed by the SAME branch below (generalized to
+take either market's `prop` key) rather than a duplicate code path.
 """
 from __future__ import annotations
 
@@ -53,9 +80,14 @@ MARKETS = {
     "match_result": "h2h",
     "btts": "btts",
     "correct_score": "correct_score",
+    # -- added 2026-09-15, unverified live -- see module docstring --
+    "corners": "alternate_totals_corners",
+    "either_to_score_first": "player_first_goal_scorer",
+    # -- added 2026-09-16, unverified live -- see module docstring --
+    "total_goals": "totals",
 }
-TEAM_MARKETS = {"match_result", "btts", "correct_score"}
-NO_DEVIG_MARKETS = {"goalscorer"}
+TEAM_MARKETS = {"match_result", "btts", "correct_score", "corners", "total_goals"}
+NO_DEVIG_MARKETS = {"goalscorer", "either_to_score_first"}
 CACHE_DIR = Path(os.environ.get("SOCCER_CACHE_DIR", ".cache"))
 
 
@@ -209,6 +241,26 @@ def parse_event_props(data: dict, league: str) -> dict:
                 for o in m.get("outcomes", []):
                     pname = norm_name(o.get("description", ""))
                     out.setdefault((pname, prop), []).append({"book": book, "price": o.get("price")})
+                continue
+
+            if prop in ("corners", "total_goals"):
+                # Team/match-level Over/Under, not player-level -- same {line, over_price,
+                # under_price} shape the generic player branch below builds, keyed by
+                # (home_abbr, prop) instead of a player name (see module docstring). Shared
+                # branch for both markets -- identical outcome shape, only the market key differs.
+                if not home_abbr:
+                    continue
+                by_line: dict = {}
+                for o in m.get("outcomes", []):
+                    line = o.get("point")
+                    side = (o.get("name") or "").lower()
+                    d = by_line.setdefault(line, {"book": book, "line": line})
+                    if side == "over":
+                        d["over_price"] = o.get("price")
+                    elif side == "under":
+                        d["under_price"] = o.get("price")
+                for d in by_line.values():
+                    out.setdefault((home_abbr, prop), []).append(d)
                 continue
 
             # standard player Over/Under line market (goals, assists, shots)
